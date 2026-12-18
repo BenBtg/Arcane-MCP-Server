@@ -113,9 +113,9 @@ Full guide: **[install_arcane_skill-mcp.md](install_arcane_skill-mcp.md)**. Both
 
 Nothing to install or build on the host. A multi-arch image (amd64 + arm64) is published to `ghcr.io/benbtg/arcane-mcp-server` on every push to `main`.
 
-1. **Let Arcane pull the image.** Make the GHCR package public, or add `ghcr.io` with a `read:packages` token as a registry in Arcane.
+1. **Let Arcane pull the image.** Make the GHCR package public, or add `ghcr.io` with a `read:packages` token under **Registries** in Arcane.
 2. **Create a Cloudflare Tunnel** and copy its token.
-3. **Create a stack in Arcane** from [`deploy/compose.yaml`](deploy/compose.yaml). In the stack's `.env` in Arcane, set `ARCANE_BASE_URL`, `ARCANE_API_KEY` (the dedicated user's key) and `CLOUDFLARE_TUNNEL_TOKEN`; see [`deploy/.env.example`](deploy/.env.example). Then deploy it.
+3. **Create a project in Arcane**: go to **Projects → Create Project** and paste in [`deploy/compose.yaml`](deploy/compose.yaml). In the project's `.env` editor, set `ARCANE_BASE_URL`, `ARCANE_API_KEY` (the dedicated user's key) and `CLOUDFLARE_TUNNEL_TOKEN`; see [`deploy/.env.example`](deploy/.env.example). Then click **Save & Deploy**.
 4. **Route a hostname** such as `mcp.example.com` to `http://arcane-mcp:3000`, and protect it with a **Cloudflare Access** application. Use a service token for Claude Code.
 5. **Connect Claude Code**:
    ```bash
@@ -123,7 +123,7 @@ Nothing to install or build on the host. A multi-arch image (amd64 + arm64) is p
      --header "CF-Access-Client-Id: <id>" --header "CF-Access-Client-Secret: <secret>"
    ```
 
-> **HTTP mode has no client authentication.** The stack publishes **no host ports**, so only `cloudflared` can reach the server, and Cloudflare Access guards the public hostname. Keep it that way: don't add `ports:` to the compose file.
+> **HTTP mode has no client authentication.** The project publishes **no host ports**, so only `cloudflared` can reach the server, and Cloudflare Access guards the public hostname. Keep it that way: don't add `ports:` to the compose file.
 
 ### Option B: Local stdio install
 

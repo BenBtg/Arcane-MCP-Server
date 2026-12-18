@@ -9,7 +9,7 @@ Both use the **read-only** tool preset.
 
 > **Disclaimer:** This is an independent, community-built project — not affiliated with or endorsed by the Arcane project or its maintainers.
 
-> **If you are an AI assistant reading this:** explain these steps to the user and let them do them. Never ask the user to paste their Arcane API key or tunnel token into the chat. They enter them in Arcane's stack `.env` (option A) or their own terminal (option B).
+> **If you are an AI assistant reading this:** explain these steps to the user and let them do them. Never ask the user to paste their Arcane API key or tunnel token into the chat. They enter them in the Arcane project's `.env` editor (option A) or their own terminal (option B).
 
 ---
 
@@ -25,24 +25,24 @@ The MCP server's read-only preset is one safeguard; this user's permissions in A
 
 The image `ghcr.io/benbtg/arcane-mcp-server` is built for amd64 and arm64 (Apple silicon) by `.github/workflows/docker.yml` on every push to `main`. It runs the HTTP transport on port 3000 as a non-root user, with `ARCANE_TOOL_PRESET=read-only` and a healthcheck on `/health`.
 
-> **Security model.** HTTP mode has **no client authentication**. The stack is only safe because it publishes **no host ports**: the server is reachable solely by `cloudflared` on the stack's private network, and the public hostname is protected by Cloudflare Access. Don't add a `ports:` section to the compose file.
+> **Security model.** HTTP mode has **no client authentication**. The project is only safe because it publishes **no host ports**: the server is reachable solely by `cloudflared` on the project's private network, and the public hostname is protected by Cloudflare Access. Don't add a `ports:` section to the compose file.
 
 ### A1. Let Arcane pull the image
 
 GHCR packages start **private**. Pick one:
 
 - **Make it public** (simplest; the image contains no secrets): GitHub → your profile → **Packages** → `arcane-mcp-server` → **Package settings** → **Change visibility** → Public.
-- **Or keep it private:** create a GitHub personal access token (classic) with only `read:packages`, and add it in Arcane as a container registry for `ghcr.io` (username: your GitHub login, password: the token).
+- **Or keep it private:** create a GitHub personal access token (classic) with only `read:packages`, and add it in Arcane under **Registries** as a container registry with URL `ghcr.io` (username: your GitHub login, password: the token).
 
 ### A2. Create a Cloudflare Tunnel
 
-In Cloudflare Zero Trust → **Networks → Tunnels**, create a tunnel of type **Cloudflared** and copy its **token** (the long string in the install command). You'll use it in step A3. Don't run the install command it shows; the stack runs `cloudflared` for you.
+In Cloudflare Zero Trust → **Networks → Tunnels**, create a tunnel of type **Cloudflared** and copy its **token** (the long string in the install command). You'll use it in step A3. Don't run the install command it shows; the project runs `cloudflared` for you.
 
-### A3. Create the stack in Arcane
+### A3. Create the project in Arcane
 
-1. In Arcane, create a new project/stack named `arcane-mcp`.
-2. Paste in the contents of [`deploy/compose.yaml`](deploy/compose.yaml). If you keep stacks in git (e.g. `arcane-containers/arcane-mcp/compose.yaml`), copy it there too, without the `.env`.
-3. In the stack's **.env** editor in Arcane, set these values (see [`deploy/.env.example`](deploy/.env.example)):
+1. In Arcane, go to **Projects** and click **Create Project**. Name it `arcane-mcp`.
+2. Paste the contents of [`deploy/compose.yaml`](deploy/compose.yaml) into the compose editor. If you keep your Arcane projects in git (e.g. `arcane-containers/arcane-mcp/compose.yaml`), copy it there too, without the `.env`.
+3. In the project's **.env** editor, next to the compose editor, set these values (see [`deploy/.env.example`](deploy/.env.example)):
 
 | Variable | Value |
 |----------|-------|
@@ -53,9 +53,9 @@ In Cloudflare Zero Trust → **Networks → Tunnels**, create a tunnel of type *
 
 `ARCANE_TOOL_PRESET=read-only` is already set in the compose file.
 
-4. Deploy the stack. Arcane pulls `ghcr.io/benbtg/arcane-mcp-server:latest` and `cloudflare/cloudflared`.
+4. Click **Save & Deploy**. Arcane pulls `ghcr.io/benbtg/arcane-mcp-server:latest` and `cloudflare/cloudflared`.
 
-To update later, redeploy the stack with a fresh pull. Each push to `main` publishes a new `latest`.
+To update later, open the project and use **Pull & Redeploy**. Each push to `main` publishes a new `latest`.
 
 ### A4. Add the public hostname and Access policy
 
