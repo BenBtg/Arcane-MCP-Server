@@ -125,7 +125,7 @@ export function registerEventTools(server: McpServer, registry?: ToolRegistry): 
       resourceType: z.string().optional().describe("Resource type"),
       resourceId: z.string().optional().describe("Resource ID"),
       resourceName: z.string().optional().describe("Resource name"),
-      metadata: z.record(z.unknown()).optional().describe("Additional metadata"),
+      metadata: z.record(z.string(), z.unknown()).optional().describe("Additional metadata"),
     },
     },
     toolHandler(async ({ type, message, resourceType, resourceId, resourceName, metadata }, client) => {

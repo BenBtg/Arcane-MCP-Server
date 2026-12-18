@@ -2,7 +2,13 @@
  * Shared formatting utilities for Arcane MCP Server
  */
 
-import { BYTES_PER_GB, BYTES_PER_MB, BYTES_PER_KB } from "../constants.js";
+import {
+  BYTES_PER_GB,
+  BYTES_PER_MB,
+  BYTES_PER_KB,
+  PATH_PARAM_KEY_PATTERN,
+  UNSAFE_PATH_SEGMENT_CHARS,
+} from "../constants.js";
 
 /**
  * Format bytes into a human-readable size string.
@@ -57,6 +63,49 @@ export function formatSizeGB(bytes: number): string {
 export function validatePath(path: string): string {
   if (path.includes("..")) {
     throw new Error("Path traversal not allowed: path cannot contain '..'");
+  }
+  return path;
+}
+
+/**
+ * Validate a value that will be interpolated as a single URL path segment
+ * (e.g. a container or environment ID). Rejects anything that could change
+ * which API endpoint is called: "/", "\\", "?", "#", "%", and "." / "..".
+ */
+export function validatePathSegment(value: string, name = "id"): string {
+  if (value === "" || value === "." || value === ".." || UNSAFE_PATH_SEGMENT_CHARS.test(value)) {
+    throw new Error(
+      `Invalid ${name}: must be a single path segment without '/', '\\', '?', '#', '%' or '..'`
+    );
+  }
+  return value;
+}
+
+/**
+ * Validate every tool parameter that is used as a URL path segment
+ * (keys matching PATH_PARAM_KEY_PATTERN, e.g. environmentId, containerId, volumeName).
+ */
+export function validatePathParams(params: unknown): void {
+  if (!params || typeof params !== "object") return;
+  for (const [key, value] of Object.entries(params as Record<string, unknown>)) {
+    if (typeof value === "string" && PATH_PARAM_KEY_PATTERN.test(key)) {
+      validatePathSegment(value, key);
+    }
+  }
+}
+
+/**
+ * Validate a full API path before it is sent. Defence in depth for paths
+ * built outside toolHandler: rejects ".", ".." and empty segments, and any
+ * query, fragment, backslash or percent-encoding inside the path.
+ */
+export function validateApiPath(path: string): string {
+  if (!path.startsWith("/") || /[\\?#%]/.test(path)) {
+    throw new Error(`Invalid API path: ${path}`);
+  }
+  const segments = path.slice(1).split("/");
+  if (segments.some((s) => s === "" || s === "." || s === "..")) {
+    throw new Error(`Invalid API path: ${path}`);
   }
   return path;
 }
