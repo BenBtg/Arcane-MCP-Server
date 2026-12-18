@@ -1,0 +1,50 @@
+# Arcane MCP Server as an Arcane stack.
+#
+# Copy this file to your stacks repo (e.g. arcane-containers/arcane-mcp/compose.yaml)
+# and put secrets in the stack's .env in Arcane (see .env.example next to this file),
+# never in git.
+#
+# SECURITY: the MCP server's HTTP mode has NO client authentication. This stack is
+# only safe because it publishes NO host ports: the server is reachable solely from
+# containers on the private "mcp" network, i.e. cloudflared, and the tunnel hostname
+# is protected by a Cloudflare Access policy. Do not add a "ports:" section.
+
+services:
+  arcane-mcp:
+    image: ghcr.io/benbtg/arcane-mcp-server:${ARCANE_MCP_VERSION:-latest}
+    container_name: arcane-mcp
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      ARCANE_TOOL_PRESET: read-only
+      ARCANE_HTTP_HOST: 0.0.0.0
+      ARCANE_HTTP_PORT: "3000"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    networks:
+      - mcp
+    # No ports: on purpose (see SECURITY above).
+
+  cloudflared:
+    image: cloudflare/cloudflared:${CLOUDFLARED_VERSION:-latest}
+    container_name: arcane-mcp-cloudflared
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN}
+    networks:
+      - mcp
+    depends_on:
+      - arcane-mcp
+    # In the Cloudflare dashboard, route the tunnel's public hostname
+    # (e.g. mcp.example.com) to http://arcane-mcp:3000 and attach an Access policy.
+    #
+    # Already run cloudflared in another stack? Delete this service, make "mcp"
+    # an external network shared with that stack, and route to http://arcane-mcp:3000.
+
+networks:
+  mcp:

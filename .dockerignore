@@ -1,0 +1,16 @@
+node_modules
+dist
+.git
+.github
+.env
+.env.*
+!.env.example
+*.log
+coverage
+_docs
+assets
+deploy
+skills
+commands
+.claude-plugin
+src/**/__tests__

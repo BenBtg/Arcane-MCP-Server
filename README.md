@@ -161,6 +161,14 @@ Connect at `http://localhost:3000/mcp`. Set `ARCANE_HTTP_PORT` / `ARCANE_HTTP_HO
 </details>
 
 <details>
+<summary><strong>Docker / Arcane stack</strong></summary>
+
+A multi-arch image (amd64 + arm64) is published to `ghcr.io/benbtg/arcane-mcp-server` by `.github/workflows/docker.yml` on every push to `main`. It runs HTTP mode as a non-root user with `ARCANE_TOOL_PRESET=read-only` and a `/health` healthcheck.
+
+[`deploy/compose.yaml`](deploy/compose.yaml) is a ready-made Arcane stack: the MCP server plus `cloudflared` on a private network, with **no published host ports**. Put the values from [`deploy/.env.example`](deploy/.env.example) in the stack's `.env` in Arcane, and point the tunnel hostname at `http://arcane-mcp:3000` behind a Cloudflare Access policy.
+</details>
+
+<details>
 <summary><strong>Config File</strong></summary>
 
 Create `~/.arcane/config.json`:
