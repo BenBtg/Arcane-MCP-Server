@@ -22,7 +22,7 @@
   <a href="#what-can-it-do">What Can It Do</a> &bull;
   <a href="#the-companion-skill">Companion Skill</a> &bull;
   <a href="#all-180-tools">All Tools</a> &bull;
-  <a href="install_arcane_skill-mcp.md">Interactive Installer</a>
+  <a href="install_arcane_skill-mcp.md">Install Guide</a>
 </p>
 
 ---
@@ -107,54 +107,39 @@ Non-Claude-Code clients can use the `arcane_configure_tools` MCP prompt for the 
 
 ## Getting Started
 
-The fastest way — paste this into Claude Code:
-
-```
-Fetch and follow: https://raw.githubusercontent.com/RandomSynergy17/Arcane-MCP-Server/main/install_arcane_skill-mcp.md
-```
-
-It'll walk you through setup interactively. Or pick your preferred method below.
-
-### npm Install
+This fork is installed from source. Follow **[install_arcane_skill-mcp.md](install_arcane_skill-mcp.md)** for the full guide (dedicated Arcane user, read-only preset, verification). The short version:
 
 ```bash
-npm install -g @randomsynergy/arcane-mcp-server
+git clone https://github.com/BenBtg/Arcane-MCP-Server.git ~/src/Arcane-MCP-Server
+cd ~/src/Arcane-MCP-Server
+npm ci && npm run build
 ```
 
-### Claude Code Plugin *(recommended)*
+Then, in your own terminal (never paste the API key into a chat):
 
 ```bash
-/plugin marketplace add RandomSynergy17/Arcane-MCP-Server
-/plugin install arcane-mcp-server
-```
-
-You'll be prompted for your Arcane URL and API key during setup. That's it — MCP server and companion skill installed together.
-
-<details>
-<summary><strong>Claude Code (manual)</strong></summary>
-
-```bash
-claude mcp add --transport stdio \
-  --env ARCANE_API_KEY=your-key \
+claude mcp add --scope user --transport stdio \
   --env ARCANE_BASE_URL=https://arcane.example.com:3552 \
-  arcane -- npx @randomsynergy/arcane-mcp-server
+  --env ARCANE_API_KEY=your-api-key \
+  --env ARCANE_TOOL_PRESET=read-only \
+  arcane -- node "$HOME/src/Arcane-MCP-Server/dist/index.js"
 ```
-</details>
 
 <details>
 <summary><strong>Claude Desktop</strong></summary>
 
-Add to `~/.config/Claude/claude_desktop_config.json`:
+Add to `~/.config/Claude/claude_desktop_config.json` (use the absolute path to your clone):
 
 ```json
 {
   "mcpServers": {
     "arcane": {
-      "command": "npx",
-      "args": ["@randomsynergy/arcane-mcp-server"],
+      "command": "node",
+      "args": ["/home/you/src/Arcane-MCP-Server/dist/index.js"],
       "env": {
         "ARCANE_BASE_URL": "https://arcane.example.com:3552",
-        "ARCANE_API_KEY": "your-api-key"
+        "ARCANE_API_KEY": "your-api-key",
+        "ARCANE_TOOL_PRESET": "read-only"
       }
     }
   }
@@ -165,13 +150,14 @@ Add to `~/.config/Claude/claude_desktop_config.json`:
 <details>
 <summary><strong>HTTP / Network Mode</strong></summary>
 
-For remote or multi-client access:
-
 ```bash
-ARCANE_API_KEY=your-key npx @randomsynergy/arcane-mcp-server --tcp
+ARCANE_BASE_URL=https://arcane.example.com:3552 ARCANE_API_KEY=your-key \
+  ARCANE_TOOL_PRESET=read-only node dist/index.js --tcp
 ```
 
-Connect at `http://localhost:3000/mcp`. Set `ARCANE_HTTP_PORT` to change the port.
+Connect at `http://localhost:3000/mcp`. Set `ARCANE_HTTP_PORT` / `ARCANE_HTTP_HOST` to change the port or bind address.
+
+> **HTTP mode has no client authentication.** Anyone who can reach the port can use every enabled tool with the configured Arcane credentials. Only expose it behind something that authenticates callers (e.g. Cloudflare Access), and don't publish the port elsewhere.
 </details>
 
 <details>
@@ -222,12 +208,10 @@ Get a consolidated snapshot of your entire environment in one call — container
 
 The MCP server gives Claude the *tools*. The companion skill gives it the *knowledge* — how to use those tools effectively, safely, and in the right order.
 
-**Install with the plugin** (automatic) or **manually:**
+**Install from your clone of this fork** (read it first):
 
 ```bash
-git clone --depth 1 https://github.com/RandomSynergy17/Arcane-MCP-Server.git /tmp/arcane
-cp -r /tmp/arcane/skills/arcane-mcp-server ~/.claude/skills/arcane-mcp-server
-rm -rf /tmp/arcane
+cp -r ~/src/Arcane-MCP-Server/skills/arcane-mcp-server ~/.claude/skills/arcane-mcp-server
 ```
 
 ### What the skill teaches Claude:
@@ -493,11 +477,11 @@ The companion skill adds an additional safety layer — it teaches Claude to bac
 ## Development
 
 ```bash
-git clone https://github.com/RandomSynergy17/Arcane-MCP-Server.git
+git clone https://github.com/BenBtg/Arcane-MCP-Server.git
 cd Arcane-MCP-Server
 npm install
 npm run build
-npm test             # 119 tests (unit + integration)
+npm test             # 148 tests (unit + integration)
 npm run dev          # stdio mode
 npm run dev:tcp      # HTTP mode
 ```
@@ -551,8 +535,8 @@ MIT License - see [LICENSE](LICENSE) for details.
 ## Links
 
 - [Arcane](https://github.com/getarcaneapp/arcane) — The Docker management platform this connects to
-- [npm package](https://www.npmjs.com/package/@randomsynergy/arcane-mcp-server) — `npx @randomsynergy/arcane-mcp-server`
-- [Interactive Installer](install_arcane_skill-mcp.md) — Guided setup for Claude Code
+- [Upstream project](https://github.com/RandomSynergy17/Arcane-MCP-Server) — the original this fork is based on
+- [Install guide](install_arcane_skill-mcp.md) — Install this fork from source
 - [Model Context Protocol](https://modelcontextprotocol.io) — The MCP specification
 - [MCP TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk) — SDK used by this server
 

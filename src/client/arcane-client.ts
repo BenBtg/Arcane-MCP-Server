@@ -6,6 +6,7 @@ import { getConfig, type ArcaneConfig } from "../config.js";
 import { getAuthManager } from "../auth/auth-manager.js";
 import { ArcaneApiError, NetworkError, parseApiError } from "../utils/error-handler.js";
 import { logger } from "../utils/logger.js";
+import { validateApiPath } from "../utils/format.js";
 import {
   MAX_RETRIES,
   RETRY_BASE_DELAY_MS,
@@ -91,6 +92,7 @@ export class ArcaneClient {
   async request<T>(path: string, options: RequestOptions = {}): Promise<T> {
     const { method = "GET", params, body, headers = {}, timeout } = options;
 
+    validateApiPath(path);
     const url = this.buildUrl(`/api${path}`, params);
     const authHeaders = await this.authManager.getAuthHeaders();
 

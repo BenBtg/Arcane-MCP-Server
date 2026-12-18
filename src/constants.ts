@@ -89,3 +89,14 @@ export const DEFAULT_PAGINATION_START = 0;
 /** Default sort order */
 export const DEFAULT_SORT_ORDER = "asc" as const;
 
+
+// ============= Path Safety =============
+
+/**
+ * Tool parameter names whose values are interpolated into API URL paths.
+ * Any key ending in "Id", plus a few named exceptions.
+ */
+export const PATH_PARAM_KEY_PATTERN = /(Id|^volumeName|^provider)$/;
+
+/** Characters that must never appear in a single URL path segment taken from tool input. */
+export const UNSAFE_PATH_SEGMENT_CHARS = /[/\\?#%]/;

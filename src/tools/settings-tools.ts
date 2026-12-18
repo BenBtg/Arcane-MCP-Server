@@ -54,7 +54,7 @@ export function registerSettingsTools(server: McpServer, registry?: ToolRegistry
       },
       inputSchema: {
       environmentId: z.string().describe("Environment ID"),
-      settings: z.record(z.unknown()).describe("Settings to update (key-value pairs)"),
+      settings: z.record(z.string(), z.unknown()).describe("Settings to update (key-value pairs)"),
     },
     },
     toolHandler(async ({ environmentId, settings }, client) => {

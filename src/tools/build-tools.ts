@@ -29,7 +29,7 @@ export function registerBuildTools(server: McpServer, registry?: ToolRegistry): 
         dockerfile: z.string().optional().describe("Dockerfile content to build from"),
         gitUrl: z.string().optional().describe("Git repository URL to build from"),
         tag: z.string().describe("Image tag (e.g., myapp:latest)"),
-        buildArgs: z.record(z.string()).optional().describe("Build arguments as key-value pairs"),
+        buildArgs: z.record(z.string(), z.string()).optional().describe("Build arguments as key-value pairs"),
         platform: z.string().optional().describe("Target platform (e.g., linux/amd64, linux/arm64)"),
       },
     },

@@ -302,7 +302,9 @@ export async function startTcpServer(): Promise<void> {
           };
         }
 
-        await transport.handleRequest(req, res);
+        // express.json() has already consumed the request stream, so hand the
+        // parsed body to the transport (otherwise every POST fails with -32700).
+        await transport.handleRequest(req, res, req.body);
         return;
       }
 

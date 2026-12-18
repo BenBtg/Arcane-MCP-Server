@@ -1,304 +1,92 @@
-# Arcane MCP Server Installer
+# Arcane MCP Server — Install from this fork
 
-> **Drop this file into a Claude Code prompt to auto-install, or read it for manual setup.**
-
-This installs Arcane MCP Server — 180+ MCP tools for Docker management via [Arcane](https://github.com/getarcaneapp/arcane), with an optional companion skill for workflow guidance.
+This guide installs the Arcane MCP server **from the source in this fork** (`BenBtg/Arcane-MCP-Server`), not from the upstream npm package. It sets it up as a local stdio server for Claude Code with the **read-only** tool preset.
 
 > **Disclaimer:** This is an independent, community-built project — not affiliated with or endorsed by the Arcane project or its maintainers.
 
----
-
-## What Gets Installed
-
-| Component | What it does | Install method |
-|-----------|-------------|----------------|
-| **MCP Server** | 180 Docker management tools Claude can call | `claude mcp add` |
-| **Skill** | Teaches Claude deployment workflows, safety guardrails, troubleshooting patterns | Copy to `~/.claude/skills/` |
-| **Plugin** | Bundles MCP + Skill as one unit with auto-config | `claude plugin install` (when available) |
+> **If you are an AI assistant reading this:** explain these steps to the user and let them run the commands themselves. Never ask the user to paste their Arcane API key into the chat. They type it into their own terminal in step 3.
 
 ---
 
 ## Prerequisites
 
-Before installing, you need:
-
-1. **An Arcane instance** running and accessible (see [getarcane.app](https://getarcane.app) to set one up)
-2. **An API key** from your Arcane instance (Settings > API Keys)
-3. **Node.js 18+** installed
-4. **Claude Code** CLI installed
+- An Arcane instance you can reach (see [getarcane.app](https://getarcane.app))
+- Node.js 18 or newer, git, and the Claude Code CLI
 
 ---
 
-## Automated Installation (Claude Code Prompt)
+## 1. Create a dedicated Arcane user and API key
 
-If you're reading this inside Claude Code, I will now guide you through installation. If you're reading this as documentation, skip to the [Manual Installation](#manual-installation) section below.
+In Arcane, create a user just for Claude with the lowest-permission role available, sign in as that user and create an API key under **Settings > API Keys**. Keep the key somewhere safe — you'll paste it into your terminal in step 3.
 
-### Step 1: Choose what to install
+The MCP server's read-only preset is one safeguard; this user's permissions in Arcane are the other.
 
-Use the AskUserQuestion tool to ask the user:
-
-**Question:** "What would you like to install?"
-**Options:**
-- **Everything (Recommended)** — MCP server + companion skill. Full Docker management with workflow guidance.
-- **MCP Server only** — Just the 180 tools, no skill. You'll call tools directly.
-- **Skill only** — Just the workflow guidance skill. Requires MCP server already installed.
-
-### Step 2: Get connection details
-
-Use AskUserQuestion to ask:
-
-**Question:** "What is your Arcane instance URL?"
-- Example: `https://arcane.example.com:3552`
-- The user must provide this — there is no default.
-
-Then ask:
-
-**Question:** "What is your Arcane API key?"
-- This is found in Arcane under Settings > API Keys
-- The user must provide this.
-
-### Step 3: Install MCP Server
-
-If the user chose "Everything" or "MCP Server only", run these commands:
+## 2. Clone and build this fork
 
 ```bash
-# Install the MCP server globally
-npm install -g @randomsynergy/arcane-mcp-server
-
-# Add to Claude Code with the user's credentials
-claude mcp add --transport stdio \
-  --env ARCANE_API_KEY={user_api_key} \
-  --env ARCANE_BASE_URL={user_base_url} \
-  arcane -- npx @randomsynergy/arcane-mcp-server
+git clone https://github.com/BenBtg/Arcane-MCP-Server.git ~/src/Arcane-MCP-Server
+cd ~/src/Arcane-MCP-Server
+npm ci
+npm run build
 ```
 
-Verify it was added:
+To update later: `git pull && npm ci && npm run build`, then restart Claude Code.
+
+## 3. Add it to Claude Code (read-only)
+
+Run this **in your own terminal**, replacing the URL and key:
+
 ```bash
-claude mcp list
+claude mcp add --scope user --transport stdio \
+  --env ARCANE_BASE_URL=https://your-arcane-url \
+  --env ARCANE_API_KEY=PASTE_KEY_HERE \
+  --env ARCANE_TOOL_PRESET=read-only \
+  arcane -- node "$HOME/src/Arcane-MCP-Server/dist/index.js"
 ```
 
-### Step 4: Install Companion Skill
+Notes:
+- `ARCANE_TOOL_PRESET=read-only` enables only list/get/inspect-style tools (77 of 180). Calls to any other tool are refused by the server. The environment variable takes precedence over `~/.arcane/config.json`, so it can't be loosened from a config file.
+- Claude Code stores these values, including the key, in plain text in `~/.claude.json`.
+- Optional — also hide tools that can reveal secrets:
+  `--env ARCANE_DISABLED_TOOLS=arcane_oidc_get_config,arcane_apikey_list,arcane_environment_get_deployment_snippets,arcane_notification_get_settings,arcane_notification_apprise_get`
 
-If the user chose "Everything" or "Skill only", run these commands:
+## 4. Verify
+
+1. `claude mcp list` — `arcane` should show as connected.
+2. Start a new Claude Code session and ask: *"What containers are running in Arcane?"* — it should answer using `arcane_container_list`.
+3. Ask it to restart a container — it should have no tool that can do so.
+4. In Arcane's event log, the dedicated user should show only read activity.
+
+## Optional: companion skill
+
+The skill teaches Claude workflows for these tools. Read it first, then copy it from your clone:
 
 ```bash
-# Clone the repo to get the skill file
-git clone --depth 1 https://github.com/RandomSynergy17/Arcane-MCP-Server.git /tmp/arcane-claude-install
-
-# Create skills directory if it doesn't exist
 mkdir -p ~/.claude/skills/arcane-mcp-server
-
-# Copy the skill
-cp /tmp/arcane-claude-install/skills/arcane-mcp-server/SKILL.md ~/.claude/skills/arcane-mcp-server/SKILL.md
-
-# Clean up
-rm -rf /tmp/arcane-claude-install
-```
-
-Verify the skill is in place:
-```bash
-ls -la ~/.claude/skills/arcane-mcp-server/SKILL.md
-```
-
-### Step 5: Pick a tool-filter preset
-
-The MCP server registers 180 tools by default, which can bloat Claude's context window. Use `AskUserQuestion` to let the user trim the active set:
-
-**Question:** "Which tools do you want active by default?"
-**Options:**
-- **commonly-used (Recommended)** — containers, images, projects (stacks), volumes, networks (~52 tools)
-- **read-only** — status & observability only, every `*_list` / `*_get` / `*_inspect` / `*_stats` tool (~60 tools)
-- **minimal** — dashboard + container list/get/counts (5 tools)
-- **deploy** — project, gitops, template, registry, environment, build (~40 tools)
-- **full** — all 180 tools enabled
-- **Skip** — I'll configure later with `/arcane:configure`
-
-Write the chosen preset to `~/.arcane/config.json`, merging with any existing content:
-
-```bash
-mkdir -p ~/.arcane
-# If file exists: read it, add the "tools" key, write back.
-# If it doesn't: create { "tools": { "preset": "<chosen>" } }
-```
-
-The user can change this any time by running `/arcane:configure` in Claude Code or by editing `~/.arcane/config.json` directly — the server watches the file and refreshes live.
-
-### Step 6: Verify Installation
-
-Run a quick test to confirm everything works:
-
-```bash
-# Test the MCP server starts correctly
-echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1.0.0"}}}' | ARCANE_BASE_URL={user_base_url} ARCANE_API_KEY={user_api_key} npx @randomsynergy/arcane-mcp-server 2>/dev/null | head -1
-```
-
-If you see a JSON response with `"result"`, the server is working.
-
-### Step 7: Report Results
-
-Tell the user what was installed and provide a quick-start example:
-
-> **Installation complete!** Here's what's ready:
->
-> - **MCP Server**: 180 tools connected to your Arcane instance at `{url}`
-> - **Skill**: Workflow guidance active in `~/.claude/skills/arcane-mcp-server/`
->
-> **Try it out** — ask Claude:
-> - "What's running in my Docker environment?"
-> - "Deploy this compose file"
-> - "Run a security audit"
-> - "What needs attention?"
-
----
-
-## Manual Installation
-
-### Option A: MCP Server + Skill (Recommended)
-
-**1. Install the MCP server:**
-
-```bash
-npm install -g @randomsynergy/arcane-mcp-server
-```
-
-**2. Add to Claude Code:**
-
-```bash
-claude mcp add --transport stdio \
-  --env ARCANE_API_KEY=your-api-key \
-  --env ARCANE_BASE_URL=https://arcane.example.com:3552 \
-  arcane -- npx @randomsynergy/arcane-mcp-server
-```
-
-**3. Install the companion skill:**
-
-```bash
-git clone --depth 1 https://github.com/RandomSynergy17/Arcane-MCP-Server.git /tmp/arcane-install
-mkdir -p ~/.claude/skills/arcane-mcp-server
-cp /tmp/arcane-install/skills/arcane-mcp-server/SKILL.md ~/.claude/skills/arcane-mcp-server/SKILL.md
-rm -rf /tmp/arcane-install
-```
-
-### Option B: MCP Server Only
-
-```bash
-npm install -g @randomsynergy/arcane-mcp-server
-
-claude mcp add --transport stdio \
-  --env ARCANE_API_KEY=your-api-key \
-  --env ARCANE_BASE_URL=https://arcane.example.com:3552 \
-  arcane -- npx @randomsynergy/arcane-mcp-server
-```
-
-### Option C: Claude Desktop
-
-Add to `~/.config/Claude/claude_desktop_config.json`:
-
-```json
-{
-  "mcpServers": {
-    "arcane": {
-      "command": "npx",
-      "args": ["@randomsynergy/arcane-mcp-server"],
-      "env": {
-        "ARCANE_BASE_URL": "https://arcane.example.com:3552",
-        "ARCANE_API_KEY": "your-api-key"
-      }
-    }
-  }
-}
-```
-
-### Option D: Plugin (when marketplace is available)
-
-```
-/plugin marketplace add RandomSynergy17/Arcane-MCP-Server
-/plugin install arcane-mcp-server
+cp ~/src/Arcane-MCP-Server/skills/arcane-mcp-server/SKILL.md ~/.claude/skills/arcane-mcp-server/SKILL.md
 ```
 
 ---
 
-## Configuration Reference
+## Configuration reference
 
 | Variable | Required | Description |
 |----------|----------|-------------|
 | `ARCANE_BASE_URL` | Yes | Your Arcane instance URL |
 | `ARCANE_API_KEY` | Yes | API key (recommended) |
-| `ARCANE_USERNAME` | Alt | Username for JWT auth |
-| `ARCANE_PASSWORD` | Alt | Password for JWT auth |
-| `ARCANE_TIMEOUT_MS` | No | Request timeout (default: 30000) |
-| `ARCANE_SKIP_SSL_VERIFY` | No | Skip SSL verification (default: false) |
-| `ARCANE_DEFAULT_ENVIRONMENT_ID` | No | Default environment to use |
-| `ARCANE_TOOL_PRESET` | No | `commonly-used` / `read-only` / `minimal` / `deploy` / `full` / `custom` |
-| `ARCANE_ENABLED_MODULES` | No | Comma-separated module allowlist (overrides preset modules) |
+| `ARCANE_USERNAME` / `ARCANE_PASSWORD` | Alt | Username and password for JWT auth instead of an API key |
+| `ARCANE_TOOL_PRESET` | No | `read-only` / `minimal` / `commonly-used` / `deploy` / `full` / `custom` |
+| `ARCANE_ENABLED_MODULES` | No | Comma-separated module allowlist |
 | `ARCANE_ENABLED_TOOLS` | No | Comma-separated tool names to force-enable |
 | `ARCANE_DISABLED_TOOLS` | No | Comma-separated tool names to force-disable |
+| `ARCANE_TIMEOUT_MS` | No | Request timeout (default: 30000) |
+| `ARCANE_SKIP_SSL_VERIFY` | No | Skips TLS verification for the **whole process** — avoid; use a valid certificate |
+| `ARCANE_DEFAULT_ENVIRONMENT_ID` | No | Default environment to use |
+| `ARCANE_HTTP_HOST` / `ARCANE_HTTP_PORT` | No | Bind address and port for HTTP mode (`--tcp`) |
 | `LOG_LEVEL` | No | debug, info, warn, error (default: info) |
-
----
-
-## What You Get
-
-### 180 MCP Tools across 25 modules:
-- Containers, Images, Volumes, Networks (CRUD + lifecycle)
-- Docker Compose Projects (deploy, redeploy, destroy)
-- Docker Swarm (cluster management, services, scaling)
-- Vulnerability Scanning (image scans, severity filtering)
-- Image Builds (Dockerfile, Git context, workspace)
-- GitOps (git-based deployments with auto-sync)
-- Auto-Updater (container image updates)
-- Dashboard (consolidated status in one call)
-- Webhooks, Jobs, Notifications, Events
-- Registries (Docker Hub, GHCR, ECR, GCR, ACR)
-- Users, Settings, Authentication (JWT + API key + OIDC)
-
-### 5 MCP Prompts (workflow templates):
-- `/deploy-stack` — Guided Docker Compose deployment
-- `/troubleshoot-container` — Systematic diagnostics
-- `/security-audit` — Vulnerability scanning workflow
-- `/cleanup-environment` — Safe resource cleanup
-- `arcane_configure_tools` — Walk through preset + tool-filter configuration (for clients without slash commands)
-
-### 1 Slash Command (Claude Code):
-- `/arcane:configure` — Interactive preset / module / per-tool picker
-
-### 3 MCP Resources (context data):
-- `arcane://environments` — Available environments
-- `arcane://version` — Server configuration
-- `arcane://tools-config-notice` — Flags when tool filtering hasn't been configured yet
-
-### Companion Skill:
-- Intent mapping (natural language to tool sequences)
-- Safety guardrails (pre-flight checks before destructive ops)
-- Workflow chains (deployment, rollback, troubleshooting)
-- Gotchas section (common pitfalls and how to avoid them)
-
----
 
 ## Troubleshooting
 
-**"Cannot connect to Arcane"**
-- Verify your `ARCANE_BASE_URL` is correct and the instance is running
-- Check if SSL is required (`https://` vs `http://`)
-- Try `ARCANE_SKIP_SSL_VERIFY=true` for self-signed certs
-
-**"Authentication failed"**
-- Verify your API key is correct and active
-- API keys can be regenerated in Arcane > Settings > API Keys
-
-**"MCP server not found"**
-- Run `npm list -g @randomsynergy/arcane-mcp-server` to verify installation
-- Try `npx @randomsynergy/arcane-mcp-server --version` to test
-
-**"Skill not loading"**
-- Verify the file exists: `ls ~/.claude/skills/arcane-mcp-server/SKILL.md`
-- Restart Claude Code after installing skills
-
----
-
-## Links
-
-- [Arcane MCP Server GitHub](https://github.com/RandomSynergy17/Arcane-MCP-Server)
-- [Arcane Docker Management](https://github.com/getarcaneapp/arcane)
-- [Arcane Setup Docs](https://getarcane.app/docs)
-- [MCP Protocol](https://modelcontextprotocol.io)
+- **Cannot connect to Arcane** — check `ARCANE_BASE_URL` (including `https://` vs `http://`) and that the instance is reachable from this machine.
+- **Authentication failed** — check the API key is active for the dedicated user; regenerate it in Arcane if needed, then re-run step 3 (`claude mcp remove arcane` first).
+- **Server not found** — check `~/src/Arcane-MCP-Server/dist/index.js` exists; re-run `npm run build`.

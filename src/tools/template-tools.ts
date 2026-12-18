@@ -234,7 +234,7 @@ export function registerTemplateTools(server: McpServer, registry?: ToolRegistry
         openWorldHint: false,
       },
       inputSchema: {
-      variables: z.record(z.string()).describe("Variables to set (key-value pairs)"),
+      variables: z.record(z.string(), z.string()).describe("Variables to set (key-value pairs)"),
     },
     },
     toolHandler(async ({ variables }, client) => {
