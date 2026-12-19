@@ -61,6 +61,49 @@ export function rewriteLegacyPath(path: string): string {
   return path;
 }
 
+/**
+ * Fill in v1-era field names the tool formatters read from Arcane v3
+ * responses, without removing anything:
+ * - `pagination.total` from v3's `pagination.totalItems`
+ * - `name` on list items that only carry Docker's `names` array
+ *   (v3 container summaries), with the leading "/" stripped
+ */
+export function normalizeV3Response(body: unknown): unknown {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return body;
+  const obj = body as Record<string, unknown>;
+
+  const pagination = obj.pagination as Record<string, unknown> | undefined;
+  if (pagination && typeof pagination === "object" && pagination.total === undefined && typeof pagination.totalItems === "number") {
+    pagination.total = pagination.totalItems;
+  }
+
+  const items = Array.isArray(obj.data) ? obj.data : obj.data && typeof obj.data === "object" ? [obj.data] : [];
+  for (const item of items) {
+    if (!item || typeof item !== "object") continue;
+    const rec = item as Record<string, unknown>;
+    if (rec.name === undefined && Array.isArray(rec.names) && typeof rec.names[0] === "string") {
+      rec.name = (rec.names[0] as string).replace(/^\//, "");
+    }
+    // Volumes: v3 passes Docker's UsageData through with capitalised keys.
+    const usage = rec.usageData as Record<string, unknown> | undefined;
+    if (usage && typeof usage === "object") {
+      if (usage.size === undefined && usage.Size !== undefined) usage.size = usage.Size;
+      if (usage.refCount === undefined && usage.RefCount !== undefined) usage.refCount = usage.RefCount;
+    }
+    // Network inspect: containers map holds Docker EndpointResource values (Name, IPv4Address).
+    const containers = rec.containers;
+    if (containers && typeof containers === "object" && !Array.isArray(containers)) {
+      for (const ep of Object.values(containers as Record<string, unknown>)) {
+        if (!ep || typeof ep !== "object") continue;
+        const e = ep as Record<string, unknown>;
+        if (e.name === undefined && e.Name !== undefined) e.name = e.Name;
+        if (e.ipv4Address === undefined && e.IPv4Address !== undefined) e.ipv4Address = e.IPv4Address;
+      }
+    }
+  }
+  return body;
+}
+
 export class ArcaneClient {
   private config: ArcaneConfig;
   private authManager = getAuthManager();
@@ -191,7 +234,7 @@ export class ArcaneClient {
           );
         }
 
-        return JSON.parse(text) as T;
+        return normalizeV3Response(JSON.parse(text)) as T;
       } catch (error) {
         // Store for potential retry
         lastError = error;

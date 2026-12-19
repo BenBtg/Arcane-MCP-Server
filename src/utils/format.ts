@@ -109,3 +109,15 @@ export function validateApiPath(path: string): string {
   }
   return path;
 }
+
+/**
+ * Format a timestamp that may be Unix seconds (Docker / Arcane v3 summaries) or a date string.
+ */
+export function formatTimestamp(value: unknown): string {
+  if (value === undefined || value === null || value === "") return "N/A";
+  if (typeof value === "number" && Number.isFinite(value)) {
+    const ms = value < 1e12 ? value * 1000 : value;
+    return new Date(ms).toISOString();
+  }
+  return String(value);
+}

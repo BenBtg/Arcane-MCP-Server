@@ -8,6 +8,7 @@ import { toolHandler } from "../utils/tool-helpers.js";
 import { moduleRegistrar, type ToolRegistry } from "./registry.js";
 import { DOCKER_SHORT_ID_LENGTH, MAX_DISPLAY_LABELS, DEFAULT_PAGINATION_START, DEFAULT_PAGINATION_LIMIT } from "../constants.js";
 import type { Container } from "../types/arcane-types.js";
+import { formatTimestamp } from "../utils/format.js";
 
 export function registerContainerTools(server: McpServer, registry?: ToolRegistry): void {
   const register = moduleRegistrar(server, registry, "container");
@@ -46,7 +47,7 @@ export function registerContainerTools(server: McpServer, registry?: ToolRegistr
 
       const lines = [`Found ${response.pagination.total} containers:\n`];
       for (const container of response.data) {
-        const status = container.state === "running" ? "[RUNNING]" : "[STOPPED]";
+        const status = `[${(container.state || "unknown").toUpperCase()}]`;
         lines.push(`${status} ${container.name}`);
         lines.push(`    ID: ${container.id.substring(0, DOCKER_SHORT_ID_LENGTH)}`);
         lines.push(`    Image: ${container.image}`);
@@ -88,14 +89,21 @@ export function registerContainerTools(server: McpServer, registry?: ToolRegistr
       );
 
       const c = response.data;
+      // v3 returns state as an object ({ status, running, health, startedAt, exitCode }).
+      const st = c.state as unknown;
+      const stObj = st && typeof st === "object" ? (st as Record<string, unknown>) : undefined;
+      const health = (stObj?.health as { status?: string } | undefined)?.status;
       const lines = [
         `Container: ${c.name}`,
         `  ID: ${c.id}`,
         `  Image: ${c.image}`,
-        `  State: ${c.state}`,
-        `  Status: ${c.status}`,
-        `  Created: ${c.created}`,
+        `  State: ${stObj ? String(stObj.status ?? "unknown") : c.state}`,
       ];
+      if (c.status) lines.push(`  Status: ${c.status}`);
+      if (health) lines.push(`  Health: ${health}`);
+      if (stObj?.startedAt) lines.push(`  Started: ${stObj.startedAt}`);
+      if (stObj && stObj.running === false && stObj.exitCode !== undefined) lines.push(`  Exit Code: ${stObj.exitCode}`);
+      lines.push(`  Created: ${formatTimestamp(c.created)}`);
 
       if (c.ports && c.ports.length > 0) {
         lines.push("  Ports:");

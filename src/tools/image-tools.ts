@@ -6,7 +6,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { toolHandler } from "../utils/tool-helpers.js";
 import { moduleRegistrar, type ToolRegistry } from "./registry.js";
-import { formatSize, formatSizeMB, formatSizeGB } from "../utils/format.js";
+import { formatSize, formatSizeMB, formatSizeGB, formatTimestamp } from "../utils/format.js";
 import { DOCKER_DIGEST_PREFIX_LENGTH, DOCKER_SHORT_ID_LENGTH } from "../constants.js";
 import type { Image } from "../types/arcane-types.js";
 
@@ -49,7 +49,7 @@ export function registerImageTools(server: McpServer, registry?: ToolRegistry): 
         lines.push(`${tags}`);
         lines.push(`    ID: ${img.id.substring(DOCKER_DIGEST_PREFIX_LENGTH, DOCKER_DIGEST_PREFIX_LENGTH + DOCKER_SHORT_ID_LENGTH)}`);
         lines.push(`    Size: ${formatSize(img.size)}`);
-        lines.push(`    Created: ${img.created}`);
+        lines.push(`    Created: ${formatTimestamp(img.created)}`);
         lines.push("");
       }
 
@@ -86,7 +86,7 @@ export function registerImageTools(server: McpServer, registry?: ToolRegistry): 
         `  ID: ${img.id}`,
         `  Tags: ${img.repoTags?.join(", ") || "none"}`,
         `  Size: ${formatSizeMB(img.size)}`,
-        `  Created: ${img.created}`,
+        `  Created: ${formatTimestamp(img.created)}`,
       ];
 
       if (img.repoDigests && img.repoDigests.length > 0) {
