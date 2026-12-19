@@ -11,8 +11,8 @@ Use this slash command to trim which Arcane MCP tools are exposed to Claude Code
 
 1. **Ask the user to pick a preset** with `AskUserQuestion`, single-select:
    - `commonly-used` — containers, images, projects (stacks), volumes, networks (~52 tools) *(recommended default)*
-   - `read-only` — every `*_list` / `*_get` / `*_inspect` / `*_stats` / `*_status` / `*_summary` tool (~60 tools)
-   - `minimal` — dashboard + container list/get/counts (5 tools)
+   - `read-only` — every `*_list` / `*_get` / `*_inspect` / `*_stats` / `*_status` / `*_summary` tool (72 tools)
+   - `minimal` — container list/get/counts (3 tools)
    - `deploy` — project, gitops, template, registry, environment, build (~40 tools)
    - `full` — all 180 tools (current default if the user has never configured this)
    - `custom` — fine-tune modules and individual tools
@@ -40,9 +40,10 @@ Use this slash command to trim which Arcane MCP tools are exposed to Claude Code
    - Compute `proposed`: start from the preset's rule, then intersect with `tools.modules` (if set), then union with `tools.enabled`, then subtract `tools.disabled`.
      - Preset rules (apply against the `tools` array from the resource):
        - `full` — every tool
+       - Every preset then drops the Arcane v3 unavailable tools (`arcane_dashboard_get`, `arcane_dashboard_get_action_items`, `arcane_notification_apprise_get`, `arcane_notification_apprise_update`, `arcane_notification_apprise_test`, `arcane_swarm_get_service_logs`, `arcane_environment_get_deployment_snippets`) unless they are in `tools.enabled`.
        - `commonly-used` — every tool whose `module ∈ {container, image, project, volume, network}`
        - `deploy` — every tool whose `module ∈ {project, gitops, template, registry, environment, build}`
-       - `minimal` — `arcane_dashboard_get`, `arcane_dashboard_get_action_items`, `arcane_container_list`, `arcane_container_get`, `arcane_container_get_counts`
+       - `minimal` — `arcane_container_list`, `arcane_container_get`, `arcane_container_get_counts`
        - `read-only` — every tool whose `name` ends with `_list`, `_get`, `_inspect`, `_stats`, `_counts`, `_check`, `_search`, `_status`, `_summary` (or contains `_list_`, `_get_`)
        - `custom` — start from every tool (modules/enabled/disabled do the narrowing)
    - `added` = `proposed − current`; `removed` = `current − proposed`.

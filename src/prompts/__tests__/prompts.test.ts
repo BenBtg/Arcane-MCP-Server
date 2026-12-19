@@ -143,7 +143,8 @@ describe("prompts", () => {
       const text = result.messages[0].content.text;
       expect(text).toContain("my-app");
       expect(text).toContain("arcane_container_get");
-      expect(text).toContain("arcane_dashboard_get_action_items");
+      expect(text).toContain("arcane_container_list");
+      expect(text).not.toContain("arcane_dashboard_"); // dashboard API removed in Arcane v3
       expect(text).toContain("arcane_image_update_check_by_id");
     });
   });
@@ -154,7 +155,8 @@ describe("prompts", () => {
       const result = handler({ environmentId: "env-1" });
 
       const text = result.messages[0].content.text;
-      expect(text).toContain("arcane_dashboard_get");
+      expect(text).toContain("arcane_container_get_counts");
+      expect(text).not.toContain("arcane_dashboard_");
       expect(text).toContain("arcane_container_list");
       expect(text).toContain("arcane_image_prune");
       expect(text).toContain("arcane_volume_prune");

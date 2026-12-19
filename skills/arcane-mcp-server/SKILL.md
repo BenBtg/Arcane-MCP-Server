@@ -32,10 +32,10 @@ When the user says something general, map it to the right tool sequence:
 | User says | Tools to use |
 |-----------|-------------|
 | "What's running?" / "Show me my containers" | `arcane_container_list` |
-| "How's everything looking?" / "Status" | `arcane_dashboard_get` then `arcane_dashboard_get_action_items` |
+| "How's everything looking?" / "Status" | `arcane_container_get_counts`, `arcane_project_get_counts`, `arcane_image_get_counts` |
 | "Deploy this compose file" | `arcane_project_create` then `arcane_project_up` |
 | "Update everything" | `arcane_image_update_check_all` then `arcane_updater_run` (with `dryRun: true` first) |
-| "What needs attention?" | `arcane_dashboard_get_action_items` |
+| "What needs attention?" | `arcane_container_list` (stopped/unhealthy), `arcane_image_get_update_summary`, `arcane_vulnerability_get_environment_summary` |
 | "Is anything vulnerable?" | `arcane_vulnerability_get_environment_summary` |
 | "Set up a new stack" | `arcane_project_create` with compose YAML |
 | "Scale this up" | `arcane_swarm_scale_service` (swarm) or redeploy with updated config (compose) |
@@ -73,7 +73,7 @@ If a deployment goes wrong:
 
 When something is broken, investigate systematically:
 
-1. **Dashboard first** — `arcane_dashboard_get` + `arcane_dashboard_get_action_items`
+1. **Overview first** — `arcane_container_get_counts` + `arcane_project_get_counts`
 2. **Container state** — `arcane_container_list` to find stopped/unhealthy containers
 3. **Container detail** — `arcane_container_get` on the suspect container
 4. **Port conflicts** — `arcane_port_list` if networking issues suspected
@@ -106,7 +106,7 @@ For Docker Swarm clusters:
 2. **Deploy services** — `arcane_swarm_create_service` with replicas, ports, networks
 3. **Scale** — `arcane_swarm_scale_service` to adjust replica count
 4. **Monitor** — `arcane_swarm_list_services` + `arcane_swarm_get_service` for task status
-5. **Logs** — `arcane_swarm_get_service_logs` for debugging
+5. **Tasks** — `arcane_swarm_get_service` for task state (service logs are websocket-only on Arcane v3, so `arcane_swarm_get_service_logs` is unavailable)
 
 ### Auto-Update Management
 
@@ -160,7 +160,7 @@ When creating registries (`arcane_registry_create`) or git repos (`arcane_git_re
 - Pagination defaults to 20 items. Use `limit: 100` for larger listings.
 - `arcane_project_create` accepts a `directory` parameter for nested/symlinked project paths.
 - Image builds support both inline Dockerfile content and Git URL context — use `arcane_build_image`.
-- Use `arcane_dashboard_get` as the first tool for any "what's the status?" question — it returns everything in one call.
+- Arcane v3 removed the dashboard API, so `arcane_dashboard_get` is unavailable. For "what's the status?" start with the `*_get_counts` tools.
 
 ## Quick Reference
 

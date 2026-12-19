@@ -234,21 +234,27 @@ export function registerGitopsTools(server: McpServer, registry?: ToolRegistry):
     toolHandler(async ({ environmentId, syncId }, client) => {
       const response = await client.get<{
         data: {
-          status: string;
-          lastSyncAt?: string;
+          // Arcane v1 /status fields
+          status?: string;
           lastCommit?: string;
           error?: string;
+          // Arcane v3 sync record fields (status is part of the sync itself)
+          lastSyncStatus?: string;
+          lastSyncCommit?: string;
+          lastSyncError?: string;
+          lastSyncAt?: string;
         };
       }>(`/environments/${environmentId}/gitops-syncs/${syncId}/status`);
 
       const status = response.data;
+      const error = status.lastSyncError ?? status.error;
       const lines = [
-        `Sync Status: ${status.status}`,
+        `Sync Status: ${status.lastSyncStatus ?? status.status ?? "unknown"}`,
         `  Last Sync: ${status.lastSyncAt || "Never"}`,
-        `  Last Commit: ${status.lastCommit || "N/A"}`,
+        `  Last Commit: ${status.lastSyncCommit ?? status.lastCommit ?? "N/A"}`,
       ];
-      if (status.error) {
-        lines.push(`  Error: ${status.error}`);
+      if (error) {
+        lines.push(`  Error: ${error}`);
       }
 
       return lines.join("\n");

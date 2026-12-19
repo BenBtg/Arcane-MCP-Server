@@ -22,6 +22,13 @@ describe("rewriteLegacyPath (Arcane v1 paths -> v3 routes)", () => {
     ["/container-registries/r1", "/registries/r1"],
     ["/api-keys", "/apikeys"],
     ["/git-repositories/g1", "/gitops/repositories/g1"],
+    ["/environments/0/vulnerabilities/image-options", "/agents/0/vulnerabilities/images"],
+    ["/environments/0/builds/browse/content", "/agents/0/builds/workspace/file"],
+    ["/environments/0/volumes/data/backups/b1/files", "/agents/0/volumes/backups/b1/files"],
+    ["/environments/0/gitops-syncs/s1/status", "/agents/0/gitops/syncs/s1"],
+    ["/environments/0/notifications/settings", "/notifications/settings"],
+    ["/settings/public", "/agents/0/settings/public"],
+    ["/templates/variables", "/agents/0/templates/variables"],
   ])("%s -> %s", (from, to) => {
     expect(rewriteLegacyPath(from)).toBe(to);
   });

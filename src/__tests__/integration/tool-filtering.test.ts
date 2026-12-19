@@ -31,6 +31,7 @@ import { registerAllTools } from "../../tools/index.js";
 import { ToolRegistry } from "../../tools/registry.js";
 import { startConfigWatcher } from "../../utils/config-watcher.js";
 import type { ArcaneConfig } from "../../config.js";
+import { ARCANE_V3_UNAVAILABLE_TOOLS } from "../../constants.js";
 
 function newServer(): McpServer {
   return new McpServer({ name: "arcane-test", version: "0.0.0-test" });
@@ -52,12 +53,12 @@ function countEnabled(registry: ToolRegistry): { enabled: number; disabled: numb
 }
 
 describe("integration: boot-per-preset", () => {
-  it("full preset leaves every tool enabled", () => {
+  it("full preset enables every tool except the Arcane v3 unavailable ones", () => {
     const server = newServer();
     const registry = registerAllTools(server, { preset: "full" });
     const { enabled, disabled } = countEnabled(registry);
-    expect(enabled).toBe(registry.allToolNames().length);
-    expect(disabled).toBe(0);
+    expect(enabled).toBe(registry.allToolNames().length - ARCANE_V3_UNAVAILABLE_TOOLS.size);
+    expect(disabled).toBe(ARCANE_V3_UNAVAILABLE_TOOLS.size);
     // And the registry captured the full module inventory
     expect(registry.allModules().length).toBe(25);
   });
@@ -66,11 +67,11 @@ describe("integration: boot-per-preset", () => {
     const server = newServer();
     const registry = registerAllTools(server);
     const { enabled, disabled } = countEnabled(registry);
-    expect(enabled).toBe(registry.allToolNames().length);
-    expect(disabled).toBe(0);
+    expect(enabled).toBe(registry.allToolNames().length - ARCANE_V3_UNAVAILABLE_TOOLS.size);
+    expect(disabled).toBe(ARCANE_V3_UNAVAILABLE_TOOLS.size);
   });
 
-  it("minimal preset enables only dashboard + container read tools", () => {
+  it("minimal preset enables only container read tools (dashboard API is gone in v3)", () => {
     const server = newServer();
     const registry = registerAllTools(server, { preset: "minimal" });
     const { enabledNames } = countEnabled(registry);
@@ -78,8 +79,6 @@ describe("integration: boot-per-preset", () => {
       "arcane_container_get",
       "arcane_container_get_counts",
       "arcane_container_list",
-      "arcane_dashboard_get",
-      "arcane_dashboard_get_action_items",
     ]);
   });
 
@@ -128,7 +127,9 @@ describe("integration: boot-per-preset", () => {
     expect(names.has("arcane_container_get")).toBe(true);
     expect(names.has("arcane_container_get_counts")).toBe(true);
     expect(names.has("arcane_image_list")).toBe(true);
-    expect(names.has("arcane_dashboard_get")).toBe(true);
+    expect(names.has("arcane_dashboard_get")).toBe(false); // no v3 API
+    expect(names.has("arcane_environment_get_deployment_snippets")).toBe(false); // mints a token on v3
+    expect(enabledNames.length).toBe(72);
 
     // Destructive / mutating tools blocked
     expect(names.has("arcane_container_delete")).toBe(false);
@@ -180,7 +181,7 @@ describe("integration: hot reload cycle", () => {
 
     const server = newServer();
     const registry = registerAllTools(server, { preset: "full" });
-    expect(countEnabled(registry).disabled).toBe(0);
+    expect(countEnabled(registry).disabled).toBe(ARCANE_V3_UNAVAILABLE_TOOLS.size);
 
     // Inject a reload() that re-reads the temp file so we don't touch the
     // user's real ~/.arcane/config.json during tests.
@@ -202,15 +203,13 @@ describe("integration: hot reload cycle", () => {
       writeFileSync(tmpFile, JSON.stringify({ tools: { preset: "minimal" } }));
 
       // Wait for the watcher to debounce + apply
-      await waitFor(() => countEnabled(registry).enabled === 5);
+      await waitFor(() => countEnabled(registry).enabled === 3);
 
       const { enabledNames } = countEnabled(registry);
       expect(enabledNames.sort()).toEqual([
         "arcane_container_get",
         "arcane_container_get_counts",
         "arcane_container_list",
-        "arcane_dashboard_get",
-        "arcane_dashboard_get_action_items",
       ]);
     } finally {
       watcher.stop();
