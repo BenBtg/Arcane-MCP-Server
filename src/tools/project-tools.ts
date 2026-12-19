@@ -9,6 +9,7 @@ import { moduleRegistrar, type ToolRegistry } from "./registry.js";
 import type { ResponseOf } from "../types/v3.js";
 import { MAX_DISPLAY_SERVICES } from "../constants.js";
 import type { Project } from "../types/arcane-types.js";
+import type { StreamResult } from "../client/arcane-client.js";
 
 /** Fields Arcane v3 adds to projects. v3 `services` are compose configs with no status; live state is in `runtimeServices`. */
 interface V3ProjectFields {
@@ -28,6 +29,47 @@ export function formatService(svc: DisplayService): string {
   const name = svc.name || "(unnamed)";
   const state = [svc.status, svc.health].filter(Boolean).join(", ");
   return state ? `${name}: ${state}` : name;
+}
+
+/** Fields of the JSON `project` part of create-project (Arcane types.CreateProject). */
+export interface CreateProjectInput {
+  name: string;
+  composeContent: string;
+  envContent?: string;
+  directory?: string;
+  tags?: string[];
+}
+
+/**
+ * Build the multipart body for POST /agents/{id}/projects. Arcane requires
+ * exactly one `project` and one `manifest` part, both JSON strings. No workspace
+ * files are uploaded, so the manifest has no file changes.
+ */
+export function buildCreateProjectForm(input: CreateProjectInput): FormData {
+  const project: Record<string, unknown> = { name: input.name, composeContent: input.composeContent };
+  if (input.envContent?.trim()) project.envContent = input.envContent;
+  if (input.directory) project.directory = input.directory;
+  if (input.tags?.length) project.tags = input.tags;
+
+  const form = new FormData();
+  form.append("project", JSON.stringify(project));
+  form.append("manifest", JSON.stringify({ fileChanges: [] }));
+  return form;
+}
+
+const deployOptionsSchema = {
+  forceRecreate: z.boolean().optional().describe("Recreate containers even if their config is unchanged"),
+  removeOrphans: z.boolean().optional().describe("Remove containers for services no longer in the compose file"),
+  build: z.boolean().optional().describe("Build images before starting"),
+};
+
+/** ProjectDeployOptions body: only the options that were set. */
+export function deployOptions(opts: { forceRecreate?: boolean; removeOrphans?: boolean; build?: boolean }): Record<string, boolean> {
+  return Object.fromEntries(Object.entries(opts).filter(([, v]) => v !== undefined)) as Record<string, boolean>;
+}
+
+function activityNote(result: StreamResult | undefined): string {
+  return result?.activityId ? ` (activity ${result.activityId})` : "";
 }
 
 export function registerProjectTools(server: McpServer, registry?: ToolRegistry): void {
@@ -140,11 +182,15 @@ export function registerProjectTools(server: McpServer, registry?: ToolRegistry)
   );
 
   // arcane_project_create
+  // v3: multipart/form-data with a JSON `project` part (types.CreateProject) and a
+  // JSON `manifest` part (types.CreateProjectWorkspaceManifest). Same shape the
+  // Arcane web UI sends (frontend/src/lib/services/project-service.ts, v3.4.0).
   register(
     "arcane_project_create",
     {
       title: "Create project",
-      description: "Create a new Docker Compose project from a compose file",
+      description:
+        "Create a new Docker Compose project from compose YAML (and optional .env). Creates the project files only; it does not start anything. Use arcane_project_up to deploy it. Returns the new project's name, ID and path.",
       annotations: {
         readOnlyHint: false,
         destructiveHint: false,
@@ -153,19 +199,27 @@ export function registerProjectTools(server: McpServer, registry?: ToolRegistry)
       },
       inputSchema: {
       environmentId: z.string().describe("Environment ID"),
-      name: z.string().describe("Project name"),
-      composeContent: z.string().describe("Docker Compose YAML content"),
+      name: z.string().min(1).describe("Project name"),
+      composeContent: z.string().min(1).describe("Docker Compose YAML content"),
       envContent: z.string().optional().describe("Environment variables content (.env format)"),
-      directory: z.string().optional().describe("Project directory path (supports nested and symlinked directories)"),
+      directory: z.string().optional().describe("Projects directory to create the project in, if Arcane has more than one enabled (default: the main projects directory)"),
+      tags: z.array(z.string()).optional().describe("Project tags"),
     },
     },
-    toolHandler(async ({ environmentId, name, composeContent, envContent, directory }, client) => {
-      const response = await client.post<{ data: { id: string; name: string } }>(
+    toolHandler(async ({ environmentId, name, composeContent, envContent, directory, tags }, client) => {
+      const form = buildCreateProjectForm({ name, composeContent, envContent, directory, tags });
+      const { data } = await client.postForm<ResponseOf<"create-project">>(
         `/environments/${environmentId}/projects`,
-        { name, composeContent, envContent, directory }
+        form
       );
 
-      return `Project created successfully!\n  Name: ${response.data.name}\n  ID: ${response.data.id}`;
+      return [
+        "Project created successfully (not started; use arcane_project_up to deploy).",
+        `  Name: ${data.name}`,
+        `  ID: ${data.id}`,
+        `  Path: ${data.path}`,
+        `  Status: ${data.status}`,
+      ].join("\n");
     })
   );
 
@@ -174,7 +228,8 @@ export function registerProjectTools(server: McpServer, registry?: ToolRegistry)
     "arcane_project_update",
     {
       title: "Update project config",
-      description: "Update a Docker Compose project configuration",
+      description:
+        "Update a Docker Compose project's compose file, .env file or name. Only the fields you pass are changed. Does not redeploy; use arcane_project_redeploy to apply the change to running containers.",
       annotations: {
         readOnlyHint: false,
         destructiveHint: false,
@@ -185,16 +240,24 @@ export function registerProjectTools(server: McpServer, registry?: ToolRegistry)
       environmentId: z.string().describe("Environment ID"),
       projectId: z.string().describe("Project ID"),
       composeContent: z.string().optional().describe("New Docker Compose YAML content"),
-      envContent: z.string().optional().describe("New environment variables content"),
+      envContent: z.string().optional().describe("New environment variables content (empty string clears it)"),
+      name: z.string().min(1).optional().describe("New project name"),
     },
     },
-    toolHandler(async ({ environmentId, projectId, composeContent, envContent }, client) => {
-      const body: Record<string, unknown> = {};
-      if (composeContent) body.composeContent = composeContent;
-      if (envContent) body.envContent = envContent;
+    toolHandler(async ({ environmentId, projectId, composeContent, envContent, name }, client) => {
+      const body: Record<string, string> = {};
+      if (composeContent !== undefined) body.composeContent = composeContent;
+      if (envContent !== undefined) body.envContent = envContent;
+      if (name !== undefined) body.name = name;
+      if (Object.keys(body).length === 0) {
+        throw new Error("Nothing to update: pass composeContent, envContent or name.");
+      }
 
-      await client.put(`/environments/${environmentId}/projects/${projectId}`, body);
-      return `Project ${projectId} updated successfully.`;
+      const { data } = await client.patch<ResponseOf<"update-project">>(
+        `/environments/${environmentId}/projects/${projectId}`,
+        body
+      );
+      return `Project ${data.name} (${data.id}) updated: ${Object.keys(body).join(", ")}. Redeploy to apply it to running containers.`;
     })
   );
 
@@ -203,7 +266,7 @@ export function registerProjectTools(server: McpServer, registry?: ToolRegistry)
     "arcane_project_up",
     {
       title: "Deploy project",
-      description: "Deploy a Docker Compose project (docker-compose up -d). Use arcane_project_pull_images first to pull latest images.",
+      description: "Deploy a Docker Compose project (docker compose up -d) and wait for it to finish. Use arcane_project_pull_images first to pull latest images.",
       annotations: {
         readOnlyHint: false,
         destructiveHint: false,
@@ -213,11 +276,16 @@ export function registerProjectTools(server: McpServer, registry?: ToolRegistry)
       inputSchema: {
       environmentId: z.string().describe("Environment ID"),
       projectId: z.string().describe("Project ID"),
+      ...deployOptionsSchema,
     },
     },
-    toolHandler(async ({ environmentId, projectId }, client) => {
-      await client.post(`/environments/${environmentId}/projects/${projectId}/up`);
-      return `Project ${projectId} deployed successfully.`;
+    toolHandler(async ({ environmentId, projectId, forceRecreate, removeOrphans, build }, client) => {
+      const result = await client.postStream(
+        `/environments/${environmentId}/projects/${projectId}/deploy`,
+        { action: "up" },
+        deployOptions({ forceRecreate, removeOrphans, build })
+      );
+      return `Project ${projectId} deployed successfully.${activityNote(result)}`;
     })
   );
 
@@ -226,7 +294,7 @@ export function registerProjectTools(server: McpServer, registry?: ToolRegistry)
     "arcane_project_down",
     {
       title: "Stop project",
-      description: "Stop and remove containers for a Docker Compose project (docker-compose down). Use arcane_project_destroy to also remove volumes.",
+      description: "Stop and remove containers for a Docker Compose project (docker compose down). Volumes and project files are kept. Use arcane_project_destroy to remove the project itself.",
       annotations: {
         readOnlyHint: false,
         destructiveHint: false,
@@ -239,7 +307,7 @@ export function registerProjectTools(server: McpServer, registry?: ToolRegistry)
     },
     },
     toolHandler(async ({ environmentId, projectId }, client) => {
-      await client.post(`/environments/${environmentId}/projects/${projectId}/down`);
+      await client.post(`/environments/${environmentId}/projects/${projectId}`, undefined, { action: "down" });
       return `Project ${projectId} stopped and removed.`;
     })
   );
@@ -249,7 +317,7 @@ export function registerProjectTools(server: McpServer, registry?: ToolRegistry)
     "arcane_project_restart",
     {
       title: "Restart project",
-      description: "Restart all services in a Docker Compose project",
+      description: "Restart the services of a Docker Compose project (all services unless you name some)",
       annotations: {
         readOnlyHint: false,
         destructiveHint: false,
@@ -259,11 +327,15 @@ export function registerProjectTools(server: McpServer, registry?: ToolRegistry)
       inputSchema: {
       environmentId: z.string().describe("Environment ID"),
       projectId: z.string().describe("Project ID"),
+      services: z.array(z.string()).optional().describe("Service names to restart (default: all)"),
     },
     },
-    toolHandler(async ({ environmentId, projectId }, client) => {
-      await client.post(`/environments/${environmentId}/projects/${projectId}/restart`);
-      return `Project ${projectId} restarted.`;
+    toolHandler(async ({ environmentId, projectId, services }, client) => {
+      await client.post(`/environments/${environmentId}/projects/${projectId}`, undefined, {
+        action: "restart",
+        services: services?.length ? services : undefined,
+      });
+      return `Project ${projectId} restarted${services?.length ? ` (${services.join(", ")})` : ""}.`;
     })
   );
 
@@ -272,7 +344,7 @@ export function registerProjectTools(server: McpServer, registry?: ToolRegistry)
     "arcane_project_redeploy",
     {
       title: "Redeploy project",
-      description: "Redeploy a project (down + up). Useful for applying configuration changes. Use arcane_project_pull_images first to pull latest images.",
+      description: "Redeploy a project (pull + down + up) and wait for it to finish. Useful for applying configuration changes.",
       annotations: {
         readOnlyHint: false,
         destructiveHint: false,
@@ -282,11 +354,16 @@ export function registerProjectTools(server: McpServer, registry?: ToolRegistry)
       inputSchema: {
       environmentId: z.string().describe("Environment ID"),
       projectId: z.string().describe("Project ID"),
+      ...deployOptionsSchema,
     },
     },
-    toolHandler(async ({ environmentId, projectId }, client) => {
-      await client.post(`/environments/${environmentId}/projects/${projectId}/redeploy`);
-      return `Project ${projectId} redeployed successfully.`;
+    toolHandler(async ({ environmentId, projectId, forceRecreate, removeOrphans, build }, client) => {
+      const result = await client.postStream(
+        `/environments/${environmentId}/projects/${projectId}/deploy`,
+        { action: "redeploy" },
+        deployOptions({ forceRecreate, removeOrphans, build })
+      );
+      return `Project ${projectId} redeployed successfully.${activityNote(result)}`;
     })
   );
 
@@ -295,7 +372,7 @@ export function registerProjectTools(server: McpServer, registry?: ToolRegistry)
     "arcane_project_destroy",
     {
       title: "Destroy project",
-      description: "[CRITICAL RISK] Destroy a project completely, including containers and optionally volumes. This cannot be undone!",
+      description: "[CRITICAL RISK] Destroy a project: brings it down and removes it from Arcane. Optionally deletes its files and volumes. This cannot be undone!",
       annotations: {
         readOnlyHint: false,
         destructiveHint: true,
@@ -305,12 +382,17 @@ export function registerProjectTools(server: McpServer, registry?: ToolRegistry)
       inputSchema: {
       environmentId: z.string().describe("Environment ID"),
       projectId: z.string().describe("Project ID"),
+      removeFiles: z.boolean().optional().default(false).describe("Also delete the project's directory (compose file, .env and anything else in it)"),
       removeVolumes: z.boolean().optional().default(false).describe("Also remove volumes (DATA LOSS!)"),
     },
     },
-    toolHandler(async ({ environmentId, projectId, removeVolumes }, client) => {
-      await client.delete(`/environments/${environmentId}/projects/${projectId}`, { removeVolumes });
-      return `Project ${projectId} destroyed.${removeVolumes ? " Volumes were also removed." : ""}`;
+    toolHandler(async ({ environmentId, projectId, removeFiles, removeVolumes }, client) => {
+      await client.delete(`/environments/${environmentId}/projects/${projectId}`, undefined, {
+        removeFiles,
+        removeVolumes,
+      });
+      const extras = [removeFiles && "project files", removeVolumes && "volumes"].filter(Boolean);
+      return `Project ${projectId} destroyed.${extras.length ? ` Also removed: ${extras.join(" and ")}.` : ""}`;
     })
   );
 
@@ -319,12 +401,12 @@ export function registerProjectTools(server: McpServer, registry?: ToolRegistry)
     "arcane_project_pull_images",
     {
       title: "Pull project images",
-      description: "Pull all images for a Docker Compose project",
+      description: "Pull all images for a Docker Compose project and wait for the pull to finish",
       annotations: {
         readOnlyHint: false,
         destructiveHint: false,
         idempotentHint: false,
-        openWorldHint: false,
+        openWorldHint: true,
       },
       inputSchema: {
       environmentId: z.string().describe("Environment ID"),
@@ -332,8 +414,11 @@ export function registerProjectTools(server: McpServer, registry?: ToolRegistry)
     },
     },
     toolHandler(async ({ environmentId, projectId }, client) => {
-      await client.post(`/environments/${environmentId}/projects/${projectId}/pull`);
-      return `Images pulled for project ${projectId}.`;
+      const result = await client.postStream(
+        `/environments/${environmentId}/projects/${projectId}/deploy`,
+        { action: "pull" }
+      );
+      return `Images pulled for project ${projectId}.${activityNote(result)}`;
     })
   );
 
@@ -373,7 +458,7 @@ export function registerProjectTools(server: McpServer, registry?: ToolRegistry)
     "arcane_project_build",
     {
       title: "Build project images",
-      description: "Build images for a Docker Compose project",
+      description: "Build images for the services with build directives in a Docker Compose project, and wait for the build to finish",
       annotations: {
         readOnlyHint: false,
         destructiveHint: false,
@@ -383,13 +468,16 @@ export function registerProjectTools(server: McpServer, registry?: ToolRegistry)
       inputSchema: {
         environmentId: z.string().describe("Environment ID"),
         projectId: z.string().describe("Project ID"),
+        services: z.array(z.string()).optional().describe("Service names to build (default: all with a build directive)"),
       },
     },
-    toolHandler(async ({ environmentId, projectId }, client) => {
-      await client.post(
-        `/environments/${environmentId}/projects/${projectId}/build`
+    toolHandler(async ({ environmentId, projectId, services }, client) => {
+      const result = await client.postStream(
+        `/environments/${environmentId}/projects/${projectId}/build`,
+        undefined,
+        services?.length ? { services } : {}
       );
-      return `Build started for project ${projectId}.`;
+      return `Built images for project ${projectId}${services?.length ? ` (${services.join(", ")})` : ""}.${activityNote(result)}`;
     })
   );
 
