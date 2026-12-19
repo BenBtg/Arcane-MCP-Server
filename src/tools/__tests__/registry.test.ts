@@ -41,12 +41,12 @@ describe("ToolRegistry", () => {
     registry.register("container", "arcane_container_delete", fakeHandle());
     registry.register("image", "arcane_image_list", fakeHandle());
     registry.register("image", "arcane_image_prune", fakeHandle());
-    registry.register("dashboard", "arcane_dashboard_get", fakeHandle());
+    registry.register("dashboard", "arcane_dashboard_overview_get", fakeHandle());
   });
 
   it("tracks module membership", () => {
     expect(registry.moduleOf("arcane_container_list")).toBe("container");
-    expect(registry.moduleOf("arcane_dashboard_get")).toBe("dashboard");
+    expect(registry.moduleOf("arcane_dashboard_overview_get")).toBe("dashboard");
     expect(registry.moduleOf("does_not_exist")).toBeUndefined();
   });
 
@@ -79,7 +79,7 @@ describe("ToolRegistry", () => {
 
   it("applyFilter with modules allowlist keeps only matching tools", () => {
     registry.applyFilter({ modules: ["dashboard"] });
-    expect(registry.all().find((e) => e.name === "arcane_dashboard_get")!.handle.enabled).toBe(true);
+    expect(registry.all().find((e) => e.name === "arcane_dashboard_overview_get")!.handle.enabled).toBe(true);
     expect(registry.all().find((e) => e.name === "arcane_container_list")!.handle.enabled).toBe(false);
   });
 
@@ -88,7 +88,7 @@ describe("ToolRegistry", () => {
       modules: ["dashboard"],
       enabled: ["arcane_container_get"],
     });
-    expect(registry.all().find((e) => e.name === "arcane_dashboard_get")!.handle.enabled).toBe(true);
+    expect(registry.all().find((e) => e.name === "arcane_dashboard_overview_get")!.handle.enabled).toBe(true);
     expect(registry.all().find((e) => e.name === "arcane_container_get")!.handle.enabled).toBe(true);
     expect(registry.all().find((e) => e.name === "arcane_container_list")!.handle.enabled).toBe(false);
   });

@@ -112,10 +112,10 @@ claude mcp add --scope user --transport stdio \
 ```
 
 Notes:
-- `ARCANE_TOOL_PRESET=read-only` enables only list/get/inspect-style tools (77 of 180). Calls to any other tool are refused by the server. The environment variable takes precedence over `~/.arcane/config.json`, so it can't be loosened from a config file.
+- `ARCANE_TOOL_PRESET=read-only` enables only list/get/inspect-style tools (72). Seven tools with no working Arcane v3 API are always left out; see the README's "Arcane v3 compatibility" section. Calls to any other tool are refused by the server. The environment variable takes precedence over `~/.arcane/config.json`, so it can't be loosened from a config file.
 - Claude Code stores these values, including the key, in plain text in `~/.claude.json`.
 - Optional — also hide tools that can reveal secrets:
-  `--env ARCANE_DISABLED_TOOLS=arcane_oidc_get_config,arcane_apikey_list,arcane_environment_get_deployment_snippets,arcane_notification_get_settings,arcane_notification_apprise_get`
+  `--env ARCANE_DISABLED_TOOLS=arcane_oidc_get_config,arcane_apikey_list,arcane_notification_get_settings`
 
 ### B3. Verify
 

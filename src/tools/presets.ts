@@ -6,6 +6,7 @@
 import { logger } from "../utils/logger.js";
 import type { ToolsConfig, PresetName } from "../config.js";
 import type { ToolRegistry } from "./registry.js";
+import { ARCANE_V3_UNAVAILABLE_TOOLS } from "../constants.js";
 
 /**
  * Module names as exposed to users in config.
@@ -146,7 +147,8 @@ export function expandPreset(preset: PresetName, registry: ToolRegistry): Set<st
  * Order:
  * 1. Start from preset expansion (fallback: "full" when no preset is set).
  * 2. Intersect with `modules` allowlist if provided.
- * 3. Add `enabled` overrides.
+ *    Then drop tools that can't work on Arcane v3 (ARCANE_V3_UNAVAILABLE_TOOLS).
+ * 3. Add `enabled` overrides (can force an unavailable tool back on).
  * 4. Subtract `disabled` overrides.
  */
 export function resolveEnabled(
@@ -176,6 +178,9 @@ export function resolveEnabled(
       }),
     );
   }
+
+  // Step 2b: tools with no working Arcane v3 API
+  for (const n of ARCANE_V3_UNAVAILABLE_TOOLS) set.delete(n);
 
   // Step 3: enabled additions
   if (config?.enabled && config.enabled.length > 0) {
@@ -207,10 +212,10 @@ export function resolveEnabled(
  */
 export const PRESET_DESCRIPTIONS: Record<PresetName, string> = {
   "commonly-used": "Common Docker management — containers, images, projects, volumes, networks (~52 tools).",
-  "read-only": "Status & observability only — list/get/inspect across all modules (~60 tools).",
-  "minimal": "Smallest viable footprint — dashboard + container list/get/counts (5 tools).",
+  "read-only": "Status & observability only — list/get/inspect across all modules (72 tools).",
+  "minimal": "Smallest viable footprint — container list/get/counts (3 tools; the dashboard API was removed in Arcane v3).",
   "deploy": "CI / deploy assistants — projects, gitops, templates, registries, build (~40 tools).",
-  "full": "All 180 tools enabled (default for upgrades).",
+  "full": "All tools except the 7 with no Arcane v3 API (173 tools; default for upgrades).",
   "custom": "Manual module + tool overrides only.",
 };
 

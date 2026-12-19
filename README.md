@@ -69,6 +69,21 @@ Every tool carries **safety annotations** so your AI knows which operations are 
 
 > **🆕 Recent update — v2.1:** Tool filtering is here. All 180 tools in one turn eats your context window, so you can now pick a preset and ship only what you need. [Details below](#tool-filtering).
 
+## Arcane v3 compatibility
+
+The tools were originally written against Arcane API v1. On Arcane v3, the client maps the old paths to v3 routes (`LEGACY_PATH_REWRITES` in `src/constants.ts`). For example, `/environments/{id}/…` becomes `/agents/{id}/…`. All 72 read-only tools call routes that exist in v3, checked against Arcane commit `576a007` (December 2026). Write tools haven't been checked against v3 yet.
+
+Seven tools can't work on Arcane v3, so **every preset leaves them out** (`ARCANE_V3_UNAVAILABLE_TOOLS`):
+
+| Tool | Why |
+|---|---|
+| `arcane_dashboard_get`, `arcane_dashboard_get_action_items` | Arcane v3 removed the dashboard API and its `dashboard:read` permission. Use the `*_get_counts` tools instead. |
+| `arcane_notification_apprise_get`, `arcane_notification_apprise_update`, `arcane_notification_apprise_test` | Arcane v3 dropped Apprise support. |
+| `arcane_swarm_get_service_logs` | Arcane v3 streams Swarm service logs over a websocket only. |
+| `arcane_environment_get_deployment_snippets` | On v3 this is a POST that mints a single-use enrollment token on every call, so it isn't read-only. |
+
+On an older Arcane, you can force one back on with `ARCANE_ENABLED_TOOLS`.
+
 ## Tool Filtering
 
 Exposing all 180 tools to Claude every turn chews through your context window. Pick a **preset** to trim the active tool set — only the tools in that preset appear in `tools/list`:
@@ -76,10 +91,10 @@ Exposing all 180 tools to Claude every turn chews through your context window. P
 | Preset | Scope | Tools |
 |---|---|---|
 | `commonly-used` *(recommended)* | containers, images, projects, volumes, networks | ~52 |
-| `read-only` | every `*_list` / `*_get` / `*_inspect` / `*_stats` across all modules | ~60 |
-| `minimal` | dashboard + container list / get / counts | 5 |
+| `read-only` | every `*_list` / `*_get` / `*_inspect` / `*_stats` across all modules | 72 |
+| `minimal` | container list / get / counts | 3 |
 | `deploy` | projects, gitops, templates, registries, environments, build | ~40 |
-| `full` *(default if never configured)* | everything | 180 |
+| `full` *(default if never configured)* | everything that works on Arcane v3 | 173 |
 | `custom` | your own module + per-tool picks | variable |
 
 **Configure interactively** in Claude Code:
@@ -236,7 +251,7 @@ cp -r ~/src/Arcane-MCP-Server/skills/arcane-mcp-server ~/.claude/skills/arcane-m
 
 ### What the skill teaches Claude:
 
-**Intent mapping** — When you say "what's broken?", Claude knows to call `arcane_dashboard_get` + `arcane_dashboard_get_action_items` instead of listing every container one by one.
+**Intent mapping** — When you say "what's broken?", Claude knows to start with the `*_get_counts` tools and the image-update and vulnerability summaries instead of listing every container one by one.
 
 **Safety guardrails** — Before running `arcane_volume_prune`, Claude will suggest `arcane_volume_backup_create` first. Before `arcane_updater_run`, it'll do a dry run. Before `arcane_project_destroy`, it confirms twice.
 
@@ -303,7 +318,7 @@ And a Claude Code slash command:
 | `arcane_swarm_update_service` | Update service configuration |
 | `arcane_swarm_delete_service` | Delete a swarm service |
 | `arcane_swarm_scale_service` | Scale service replicas |
-| `arcane_swarm_get_service_logs` | Get service logs |
+| `arcane_swarm_get_service_logs` | Get service logs *(unavailable on Arcane v3)* |
 | `arcane_swarm_init_cluster` | Initialize a new swarm cluster |
 | `arcane_swarm_join_cluster` | Join an existing cluster |
 | `arcane_swarm_leave_cluster` | Leave the swarm cluster |
@@ -425,8 +440,8 @@ And a Claude Code slash command:
 | `arcane_updater_update_container` | Update single container |
 | `arcane_updater_get_status` | Get updater schedule |
 | `arcane_updater_get_history` | Get update history |
-| `arcane_dashboard_get` | Get dashboard snapshot |
-| `arcane_dashboard_get_action_items` | Get action items |
+| `arcane_dashboard_get` | Get dashboard snapshot *(unavailable on Arcane v3)* |
+| `arcane_dashboard_get_action_items` | Get action items *(unavailable on Arcane v3)* |
 </details>
 
 <details>

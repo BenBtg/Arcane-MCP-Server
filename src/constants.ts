@@ -112,6 +112,11 @@ export const UNSAFE_PATH_SEGMENT_CHARS = /[/\\?#%]/;
  */
 export const LEGACY_PATH_REWRITES: ReadonlyArray<readonly [RegExp, string]> = [
   // Specific routes that moved within an environment (checked first)
+  [/^\/environments\/([^/]+)\/vulnerabilities\/image-options$/, "/agents/$1/vulnerabilities/images"],
+  [/^\/environments\/([^/]+)\/builds\/browse\/content$/, "/agents/$1/builds/workspace/file"],
+  [/^\/environments\/([^/]+)\/volumes\/[^/]+\/backups\/([^/]+)\/files$/, "/agents/$1/volumes/backups/$2/files"],
+  [/^\/environments\/([^/]+)\/gitops-syncs\/([^/]+)\/status$/, "/agents/$1/gitops/syncs/$2"],
+  [/^\/environments\/[^/]+\/notifications\/settings$/, "/notifications/settings"],
   [/^\/environments\/([^/]+)\/system\/docker-info$/, "/agents/$1/system/docker/info"],
   [/^\/environments\/([^/]+)\/image-updates\/(summary|check)$/, "/agents/$1/images/updates/$2"],
   [/^\/environments\/([^/]+)\/job-schedules$/, "/agents/$1/jobs/schedules"],
@@ -119,6 +124,8 @@ export const LEGACY_PATH_REWRITES: ReadonlyArray<readonly [RegExp, string]> = [
   [/^\/environments\/([^/]+)\/images\/([^/]+)\/vulnerabilities\/result$/, "/agents/$1/images/$2/vulnerabilities"],
   [/^\/environments\/([^/]+)\/gitops-syncs(\/[^/]+)?$/, "/agents/$1/gitops/syncs$2"],
   // Global routes that moved
+  [/^\/settings\/public$/, "/agents/0/settings/public"],
+  [/^\/templates\/variables$/, "/agents/0/templates/variables"],
   [/^\/events\/environment\/([^/]+)$/, "/events/agent/$1"],
   [/^\/customize\/(categories|search)$/, "/settings/$1"],
   [/^\/customize\/git-repositories(\/.*)?$/, "/gitops/repositories$1"],
@@ -128,3 +135,19 @@ export const LEGACY_PATH_REWRITES: ReadonlyArray<readonly [RegExp, string]> = [
   [/^\/api-keys(\/.*)?$/, "/apikeys$1"],
   [/^\/git-repositories(\/.*)?$/, "/gitops/repositories$1"],
 ];
+
+/**
+ * Tools whose Arcane API no longer exists in v3 (or, for deployment
+ * snippets, now mints a single-use enrollment token on every call).
+ * They are left out of every preset; force one on with `enabled` /
+ * ARCANE_ENABLED_TOOLS if you run an older Arcane.
+ */
+export const ARCANE_V3_UNAVAILABLE_TOOLS: ReadonlySet<string> = new Set([
+  "arcane_dashboard_get", // dashboard API removed in v3
+  "arcane_dashboard_get_action_items", // dashboard API removed in v3
+  "arcane_notification_apprise_get", // Apprise support removed in v3
+  "arcane_notification_apprise_update", // Apprise support removed in v3
+  "arcane_notification_apprise_test", // Apprise support removed in v3
+  "arcane_swarm_get_service_logs", // v3 streams service logs over websocket only
+  "arcane_environment_get_deployment_snippets", // v3: POST that mints an enrollment token
+]);

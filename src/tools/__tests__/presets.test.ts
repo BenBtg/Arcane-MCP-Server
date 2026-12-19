@@ -11,6 +11,7 @@ vi.mock("../../utils/logger.js", () => ({
 }));
 
 import { ToolRegistry } from "../registry.js";
+import { ARCANE_V3_UNAVAILABLE_TOOLS } from "../../constants.js";
 import { expandPreset, resolveEnabled, isKnownModule, MODULE_NAMES } from "../presets.js";
 
 function fakeHandle(): RegisteredTool {
@@ -28,8 +29,9 @@ function buildSampleRegistry(): ToolRegistry {
   for (const n of ["arcane_image_list", "arcane_image_get", "arcane_image_prune", "arcane_image_pull"]) {
     r.register("image", n, fakeHandle());
   }
-  // dashboard
-  for (const n of ["arcane_dashboard_get", "arcane_dashboard_get_action_items"]) {
+  // dashboard (fixture names: the real dashboard tools are excluded on Arcane v3,
+  // see the ARCANE_V3_UNAVAILABLE_TOOLS tests below)
+  for (const n of ["arcane_dashboard_overview_get", "arcane_dashboard_fixture_items"]) {
     r.register("dashboard", n, fakeHandle());
   }
   // project
@@ -77,7 +79,7 @@ describe("presets", () => {
     expect(set.has("arcane_container_get")).toBe(true);
     expect(set.has("arcane_container_stats")).toBe(true);
     expect(set.has("arcane_image_list")).toBe(true);
-    expect(set.has("arcane_dashboard_get")).toBe(true);
+    expect(set.has("arcane_dashboard_overview_get")).toBe(true);
     expect(set.has("arcane_system_get_health")).toBe(true);
     // Destructive / non-read operations excluded
     expect(set.has("arcane_container_delete")).toBe(false);
@@ -97,7 +99,7 @@ describe("presets", () => {
     expect(set.has("arcane_volume_prune")).toBe(true);
     expect(set.has("arcane_network_list")).toBe(true);
     // Explicitly dropped from the commonly-used scope
-    expect(set.has("arcane_dashboard_get")).toBe(false);
+    expect(set.has("arcane_dashboard_overview_get")).toBe(false);
     expect(set.has("arcane_environment_list")).toBe(false);
     expect(set.has("arcane_system_get_health")).toBe(false);
     // Never in scope
@@ -109,7 +111,7 @@ describe("presets", () => {
     // Synthesise the real minimal container tools into the registry for this test
     registry.register("container", "arcane_container_get_counts", fakeHandle());
     const set = expandPreset("minimal", registry);
-    expect(set.has("arcane_dashboard_get")).toBe(true);
+    expect(set.has("arcane_dashboard_overview_get")).toBe(true);
     expect(set.has("arcane_container_list")).toBe(true);
     expect(set.has("arcane_container_get")).toBe(true);
     expect(set.has("arcane_container_get_counts")).toBe(true);
@@ -129,7 +131,7 @@ describe("presets", () => {
     expect(set.has("arcane_environment_list")).toBe(true);
     // Not deploy-related
     expect(set.has("arcane_container_logs")).toBe(false);
-    expect(set.has("arcane_dashboard_get")).toBe(false);
+    expect(set.has("arcane_dashboard_overview_get")).toBe(false);
   });
 });
 
@@ -151,8 +153,8 @@ describe("resolveEnabled", () => {
       registry,
     );
     expect(Array.from(set).sort()).toEqual([
-      "arcane_dashboard_get",
-      "arcane_dashboard_get_action_items",
+      "arcane_dashboard_fixture_items",
+      "arcane_dashboard_overview_get",
     ]);
   });
 
@@ -166,7 +168,7 @@ describe("resolveEnabled", () => {
       registry,
     );
     expect(set.has("arcane_container_logs")).toBe(true);
-    expect(set.has("arcane_dashboard_get")).toBe(true);
+    expect(set.has("arcane_dashboard_overview_get")).toBe(true);
     expect(set.has("arcane_image_prune")).toBe(false);
   });
 
@@ -212,5 +214,32 @@ describe("isKnownModule", () => {
   it("rejects unknown names", () => {
     expect(isKnownModule("nope")).toBe(false);
     expect(isKnownModule("container-tools")).toBe(false);
+  });
+});
+
+describe("Arcane v3 unavailable tools", () => {
+  function registryWithUnavailable(): ToolRegistry {
+    const r = new ToolRegistry();
+    r.register("dashboard", "arcane_dashboard_get", fakeHandle());
+    r.register("swarm", "arcane_swarm_get_service_logs", fakeHandle());
+    r.register("environment", "arcane_environment_get_deployment_snippets", fakeHandle());
+    r.register("container", "arcane_container_list", fakeHandle());
+    return r;
+  }
+
+  it("every preset leaves them out", () => {
+    const r = registryWithUnavailable();
+    for (const preset of ["full", "read-only", "minimal", "custom"] as const) {
+      const set = resolveEnabled({ preset }, r);
+      for (const n of ARCANE_V3_UNAVAILABLE_TOOLS) expect(set.has(n)).toBe(false);
+    }
+    expect(resolveEnabled(undefined, r).has("arcane_container_list")).toBe(true);
+  });
+
+  it("can be forced back on with enabled", () => {
+    const r = registryWithUnavailable();
+    const set = resolveEnabled({ preset: "read-only", enabled: ["arcane_dashboard_get"] }, r);
+    expect(set.has("arcane_dashboard_get")).toBe(true);
+    expect(set.has("arcane_swarm_get_service_logs")).toBe(false);
   });
 });

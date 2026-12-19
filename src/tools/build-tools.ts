@@ -217,7 +217,7 @@ export function registerBuildTools(server: McpServer, registry?: ToolRegistry): 
 
       const response = await client.get<{ data: { content: string; path: string } }>(
         `/environments/${environmentId}/builds/browse/content`,
-        { path }
+        { path, relativePath: path }
       );
 
       return `File: ${response.data.path}\n\n${response.data.content}`;
