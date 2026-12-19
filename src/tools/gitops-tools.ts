@@ -7,8 +7,9 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { toolHandler } from "../utils/tool-helpers.js";
 import { moduleRegistrar, type ToolRegistry } from "./registry.js";
+import type { ResponseOf } from "../types/v3.js";
+import { totalOf } from "../utils/format.js";
 import { validatePath } from "../utils/format.js";
-import type { GitOpsSync, GitRepository } from "../types/arcane-types.js";
 
 export function registerGitopsTools(server: McpServer, registry?: ToolRegistry): void {
   const register = moduleRegistrar(server, registry, "gitops");
@@ -34,27 +35,24 @@ export function registerGitopsTools(server: McpServer, registry?: ToolRegistry):
     },
     },
     toolHandler(async ({ environmentId, search, start, limit }, client) => {
-      const response = await client.get<{
-        data: GitOpsSync[];
-        pagination: { total: number };
-      }>(`/environments/${environmentId}/gitops-syncs`, { search, start, limit });
+      const response = await client.get<ResponseOf<"listGitOpsSyncs">>(
+        `/environments/${environmentId}/gitops-syncs`,
+        { search, start, limit }
+      );
+      const syncs = response.data ?? [];
+      if (syncs.length === 0) return "No GitOps syncs configured.";
 
-      if (!response.data || response.data.length === 0) {
-        return "No GitOps syncs configured.";
-      }
-
-      const lines = [`Found ${response.pagination.total} GitOps syncs:\n`];
-      for (const sync of response.data) {
-        const status = sync.lastSyncStatus || "never synced";
-        lines.push(`${sync.name}`);
+      const lines = [`Found ${totalOf(response.pagination, syncs.length)} GitOps syncs:\n`];
+      for (const sync of syncs) {
+        lines.push(`${sync.name || sync.id}`);
         lines.push(`    ID: ${sync.id}`);
-        lines.push(`    Branch: ${sync.branch}`);
-        lines.push(`    Path: ${sync.path}`);
+        if (sync.projectName) lines.push(`    Project: ${sync.projectName}`);
+        lines.push(`    Branch: ${sync.branch || "default"}`);
+        lines.push(`    Compose path: ${sync.composePath || sync.syncDirectory || "N/A"}`);
         lines.push(`    Auto-sync: ${sync.autoSync ? "Yes" : "No"}`);
-        lines.push(`    Last sync: ${sync.lastSyncAt || "Never"} (${status})`);
+        lines.push(`    Last sync: ${sync.lastSyncAt || "Never"} (${sync.lastSyncStatus || "never synced"})`);
         lines.push("");
       }
-
       return lines.join("\n");
     })
   );
@@ -77,23 +75,23 @@ export function registerGitopsTools(server: McpServer, registry?: ToolRegistry):
     },
     },
     toolHandler(async ({ environmentId, syncId }, client) => {
-      const response = await client.get<{ data: GitOpsSync }>(
+      const { data: sync } = await client.get<ResponseOf<"getGitOpsSync">>(
         `/environments/${environmentId}/gitops-syncs/${syncId}`
       );
-
-      const sync = response.data;
       const lines = [
-        `GitOps Sync: ${sync.name}`,
+        `GitOps Sync: ${sync.name || sync.id}`,
         `  ID: ${sync.id}`,
-        `  Repository ID: ${sync.repositoryId}`,
-        `  Branch: ${sync.branch}`,
-        `  Path: ${sync.path}`,
-        `  Target Project: ${sync.targetProjectId || "N/A"}`,
+        `  Repository ID: ${sync.repositoryId ?? "N/A"}`,
+        `  Branch: ${sync.branch || "default"}`,
+        `  Compose path: ${sync.composePath || "N/A"}`,
+        `  Target: ${sync.targetType ?? "project"} ${sync.projectName || sync.projectId || ""}`.trimEnd(),
+        `  Mode: ${sync.mode ?? "N/A"}`,
         `  Auto-sync: ${sync.autoSync ? `Yes (every ${sync.syncInterval}s)` : "No"}`,
         `  Last Sync: ${sync.lastSyncAt || "Never"}`,
         `  Last Status: ${sync.lastSyncStatus || "N/A"}`,
       ];
-
+      if (sync.lastSyncError) lines.push(`  Last Error: ${sync.lastSyncError}`);
+      if (sync.drift) lines.push(`  Drift: ${sync.drift.status} (checked ${sync.drift.checkedAt})`);
       return lines.join("\n");
     })
   );
@@ -232,31 +230,17 @@ export function registerGitopsTools(server: McpServer, registry?: ToolRegistry):
     },
     },
     toolHandler(async ({ environmentId, syncId }, client) => {
-      const response = await client.get<{
-        data: {
-          // Arcane v1 /status fields
-          status?: string;
-          lastCommit?: string;
-          error?: string;
-          // Arcane v3 sync record fields (status is part of the sync itself)
-          lastSyncStatus?: string;
-          lastSyncCommit?: string;
-          lastSyncError?: string;
-          lastSyncAt?: string;
-        };
-      }>(`/environments/${environmentId}/gitops-syncs/${syncId}/status`);
-
-      const status = response.data;
-      const error = status.lastSyncError ?? status.error;
+      // v3 has no separate /status route; the rewrite maps it to the sync record.
+      const { data: sync } = await client.get<ResponseOf<"getGitOpsSync">>(
+        `/environments/${environmentId}/gitops-syncs/${syncId}/status`
+      );
       const lines = [
-        `Sync Status: ${status.lastSyncStatus ?? status.status ?? "unknown"}`,
-        `  Last Sync: ${status.lastSyncAt || "Never"}`,
-        `  Last Commit: ${status.lastSyncCommit ?? status.lastCommit ?? "N/A"}`,
+        `Sync Status: ${sync.lastSyncStatus ?? "unknown"}`,
+        `  Last Sync: ${sync.lastSyncAt || "Never"}`,
+        `  Last Commit: ${sync.lastSyncCommit ?? "N/A"}`,
       ];
-      if (error) {
-        lines.push(`  Error: ${error}`);
-      }
-
+      if (sync.lastSyncError) lines.push(`  Error: ${sync.lastSyncError}`);
+      if (sync.drift) lines.push(`  Drift: ${sync.drift.status}`);
       return lines.join("\n");
     })
   );
@@ -282,25 +266,23 @@ export function registerGitopsTools(server: McpServer, registry?: ToolRegistry):
     },
     },
     toolHandler(async ({ search, start, limit }, client) => {
-      const response = await client.get<{
-        data: GitRepository[];
-        pagination: { total: number };
-      }>("/customize/git-repositories", { search, start, limit });
+      const response = await client.get<ResponseOf<"listGitRepositories">>(
+        "/customize/git-repositories",
+        { search, start, limit }
+      );
+      const repos = response.data ?? [];
+      if (repos.length === 0) return "No Git repositories configured.";
 
-      if (!response.data || response.data.length === 0) {
-        return "No Git repositories configured.";
-      }
-
-      const lines = [`Found ${response.pagination.total} repositories:\n`];
-      for (const repo of response.data) {
-        lines.push(`${repo.name}`);
+      const lines = [`Found ${totalOf(response.pagination, repos.length)} repositories:\n`];
+      for (const repo of repos) {
+        lines.push(`${repo.name || repo.url || repo.id}`);
         lines.push(`    ID: ${repo.id}`);
-        lines.push(`    URL: ${repo.url}`);
-        lines.push(`    Branch: ${repo.branch}`);
-        lines.push(`    Auth: ${repo.authType}`);
+        lines.push(`    URL: ${repo.url ?? "N/A"}`);
+        lines.push(`    Provider: ${repo.provider ?? "N/A"}`);
+        lines.push(`    Auth: ${repo.authType ?? "none"}`);
+        lines.push(`    Enabled: ${repo.enabled === false ? "No" : "Yes"}`);
         lines.push("");
       }
-
       return lines.join("\n");
     })
   );
@@ -381,16 +363,14 @@ export function registerGitopsTools(server: McpServer, registry?: ToolRegistry):
     },
     },
     toolHandler(async ({ repositoryId }, client) => {
-      const response = await client.get<{
-        data: { branches: string[]; defaultBranch?: string };
-      }>(`/customize/git-repositories/${repositoryId}/branches`);
-
-      const lines = [`Branches (default: ${response.data.defaultBranch || "unknown"}):\n`];
-      for (const branch of response.data.branches) {
-        const isDefault = branch === response.data.defaultBranch ? " (default)" : "";
-        lines.push(`  - ${branch}${isDefault}`);
-      }
-
+      const { data } = await client.get<ResponseOf<"listGitRepositoryBranches">>(
+        `/customize/git-repositories/${repositoryId}/branches`
+      );
+      const branches = data.branches ?? [];
+      if (branches.length === 0) return "No branches found.";
+      const def = branches.find((b) => b.isDefault)?.name;
+      const lines = [`Branches (default: ${def || "unknown"}):\n`];
+      for (const b of branches) lines.push(`  - ${b.name}${b.isDefault ? " (default)" : ""}`);
       return lines.join("\n");
     })
   );

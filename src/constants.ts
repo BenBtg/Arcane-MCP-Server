@@ -125,7 +125,8 @@ export const LEGACY_PATH_REWRITES: ReadonlyArray<readonly [RegExp, string]> = [
   [/^\/environments\/([^/]+)\/gitops-syncs(\/[^/]+)?$/, "/agents/$1/gitops/syncs$2"],
   // Global routes that moved
   [/^\/settings\/public$/, "/agents/0/settings/public"],
-  [/^\/templates\/variables$/, "/agents/0/templates/variables"],
+  // v3 materialized variables need sudo; the manager lists them (secrets redacted) at /variables.
+  [/^\/templates\/variables$/, "/variables"],
   [/^\/events\/environment\/([^/]+)$/, "/events/agent/$1"],
   [/^\/customize\/(categories|search)$/, "/settings/$1"],
   [/^\/customize\/git-repositories(\/.*)?$/, "/gitops/repositories$1"],
@@ -151,3 +152,10 @@ export const ARCANE_V3_UNAVAILABLE_TOOLS: ReadonlySet<string> = new Set([
   "arcane_swarm_get_service_logs", // v3 streams service logs over websocket only
   "arcane_environment_get_deployment_snippets", // v3: POST that mints an enrollment token
 ]);
+
+/**
+ * Arcane release this server's routes, parameters and response types are written against.
+ * The vendored spec in _docs/arcane-openapi.json is generated from this tag by
+ * .github/workflows/arcane-spec.yml (Arcane's own `arcane openapi` command).
+ */
+export const ARCANE_API_TARGET = "v3.4.0";

@@ -6,6 +6,8 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { toolHandler } from "../utils/tool-helpers.js";
 import { moduleRegistrar, type ToolRegistry } from "./registry.js";
+import type { ResponseOf } from "../types/v3.js";
+import { formatSettingsSnapshot } from "./formatters.js";
 
 export function registerSettingsTools(server: McpServer, registry?: ToolRegistry): void {
   const register = moduleRegistrar(server, registry, "settings");
@@ -26,17 +28,10 @@ export function registerSettingsTools(server: McpServer, registry?: ToolRegistry
     },
     },
     toolHandler(async ({ environmentId }, client) => {
-      const response = await client.get<{
-        data: Record<string, unknown>;
-      }>(`/environments/${environmentId}/settings`);
-
-      const lines = ["Environment Settings:\n"];
-      for (const [key, value] of Object.entries(response.data)) {
-        const displayValue = typeof value === "object" ? JSON.stringify(value) : String(value);
-        lines.push(`  ${key}: ${displayValue}`);
-      }
-
-      return lines.join("\n");
+      const snap = await client.get<ResponseOf<"get-environment-settings">>(
+        `/environments/${environmentId}/settings`
+      );
+      return formatSettingsSnapshot(snap, "Environment Settings:");
     })
   );
 
@@ -77,17 +72,8 @@ export function registerSettingsTools(server: McpServer, registry?: ToolRegistry
       },
     },
     toolHandler(async (_params, client) => {
-      const response = await client.get<{
-        data: Record<string, unknown>;
-      }>("/settings/public");
-
-      const lines = ["Public Settings:\n"];
-      for (const [key, value] of Object.entries(response.data)) {
-        const displayValue = typeof value === "object" ? JSON.stringify(value) : String(value);
-        lines.push(`  ${key}: ${displayValue}`);
-      }
-
-      return lines.join("\n");
+      const snap = await client.get<ResponseOf<"get-public-settings">>("/settings/public");
+      return formatSettingsSnapshot(snap, "Public Settings:");
     })
   );
 
@@ -105,22 +91,14 @@ export function registerSettingsTools(server: McpServer, registry?: ToolRegistry
       },
     },
     toolHandler(async (_params, client) => {
-      const response = await client.get<{
-        data: Array<{ id: string; name: string; description?: string }>;
-      }>("/customize/categories");
-
-      if (!response.data || response.data.length === 0) {
-        return "No settings categories found.";
+      const cats = await client.get<ResponseOf<"get-settings-categories">>("/customize/categories");
+      if (!cats || cats.length === 0) return "No setting categories found.";
+      const lines = ["Setting Categories:\n"];
+      for (const cat of cats) {
+        lines.push(`${cat.title} (${cat.id})`);
+        if (cat.description) lines.push(`    ${cat.description}`);
+        lines.push(`    Settings: ${(cat.settings ?? []).map((s) => s.key).join(", ") || "none"}`);
       }
-
-      const lines = ["Settings Categories:\n"];
-      for (const cat of response.data) {
-        lines.push(`${cat.name} (${cat.id})`);
-        if (cat.description) {
-          lines.push(`    ${cat.description}`);
-        }
-      }
-
       return lines.join("\n");
     })
   );
@@ -142,29 +120,18 @@ export function registerSettingsTools(server: McpServer, registry?: ToolRegistry
     },
     },
     toolHandler(async ({ query }, client) => {
-      const response = await client.post<{
-        data: Array<{
-          category: string;
-          key: string;
-          value: unknown;
-          description?: string;
-        }>;
-      }>("/customize/search", { query });
+      const res = await client.post<ResponseOf<"search-settings">>("/customize/search", { query });
+      const results = res.results ?? [];
+      if (results.length === 0) return `No settings matching "${query}" found.`;
 
-      if (!response.data || response.data.length === 0) {
-        return `No settings matching "${query}" found.`;
-      }
-
-      const lines = [`Search results for "${query}":\n`];
-      for (const result of response.data) {
-        lines.push(`${result.category}/${result.key}`);
-        lines.push(`    Value: ${JSON.stringify(result.value)}`);
-        if (result.description) {
-          lines.push(`    Description: ${result.description}`);
+      const lines = [`Search results for "${query}" (${res.count}):\n`];
+      for (const cat of results) {
+        lines.push(`${cat.title} (${cat.id})`);
+        for (const s of (cat.matchingSettings?.length ? cat.matchingSettings : cat.settings) ?? []) {
+          lines.push(`    ${s.key}: ${s.label}${s.description ? ` - ${s.description}` : ""}`);
         }
         lines.push("");
       }
-
       return lines.join("\n");
     })
   );

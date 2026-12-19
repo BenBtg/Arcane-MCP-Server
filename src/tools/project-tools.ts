@@ -6,6 +6,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { toolHandler } from "../utils/tool-helpers.js";
 import { moduleRegistrar, type ToolRegistry } from "./registry.js";
+import type { ResponseOf } from "../types/v3.js";
 import { MAX_DISPLAY_SERVICES } from "../constants.js";
 import type { Project } from "../types/arcane-types.js";
 
@@ -353,14 +354,17 @@ export function registerProjectTools(server: McpServer, registry?: ToolRegistry)
     },
     },
     toolHandler(async ({ environmentId }, client) => {
-      const response = await client.get<{
-        total: number;
-        running: number;
-        stopped: number;
-        partial: number;
-      }>(`/environments/${environmentId}/projects/counts`);
-
-      return `Project Counts:\n  Total: ${response.total}\n  Running: ${response.running || 0}\n  Stopped: ${response.stopped || 0}\n  Partial: ${response.partial || 0}`;
+      const { data: c } = await client.get<ResponseOf<"get-project-status-counts">>(
+        `/environments/${environmentId}/projects/counts`
+      );
+      return [
+        "Project Counts:",
+        `  Total: ${c.totalProjects}`,
+        `  Running: ${c.runningProjects}`,
+        `  Stopped: ${c.stoppedProjects}`,
+        `  Archived: ${c.archivedProjects}`,
+        `  Updates available: ${c.updatesAvailable}`,
+      ].join("\n");
     })
   );
 

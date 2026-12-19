@@ -132,3 +132,23 @@ describe("formatError", () => {
     expect(result).toBe("Unexpected error: 42");
   });
 });
+
+describe("parseApiError with Arcane v3 problem details", () => {
+  it("uses detail and field errors from RFC 9457 bodies", async () => {
+    const { parseApiError } = await import("../error-handler.js");
+    const res = new Response(
+      JSON.stringify({ title: "Unprocessable Entity", status: 422, detail: "validation failed", errors: [{ message: "expected uuid", location: "path.id" }] }),
+      { status: 422, headers: { "content-type": "application/problem+json" } }
+    );
+    const err = await parseApiError(res, "/agents/x");
+    expect(err.message).toBe("validation failed (path.id: expected uuid)");
+    expect(err.httpStatus).toBe(422);
+  });
+
+  it("falls back to title when there is no detail", async () => {
+    const { parseApiError } = await import("../error-handler.js");
+    const res = new Response(JSON.stringify({ title: "Not Found", status: 404 }), { status: 404 });
+    const err = await parseApiError(res, "/agents/x");
+    expect(err.message).toBe("Not Found");
+  });
+});

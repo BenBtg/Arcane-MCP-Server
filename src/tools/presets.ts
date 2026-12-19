@@ -95,7 +95,7 @@ const READ_ONLY_SUFFIXES = [
   "_summary",
 ];
 
-function isReadOnlyName(name: string): boolean {
+export function isReadOnlyName(name: string): boolean {
   return READ_ONLY_SUFFIXES.some((suffix) => name.endsWith(suffix)) ||
     name.includes("_list_") ||
     name.includes("_get_");

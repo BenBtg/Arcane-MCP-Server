@@ -71,7 +71,17 @@ Every tool carries **safety annotations** so your AI knows which operations are 
 
 ## Arcane v3 compatibility
 
-The tools were originally written against Arcane API v1. On Arcane v3, the client maps the old paths to v3 routes (`LEGACY_PATH_REWRITES` in `src/constants.ts`). For example, `/environments/{id}/…` becomes `/agents/{id}/…`. All 72 read-only tools call routes that exist in v3, checked against Arcane commit `576a007` (December 2026). Write tools haven't been checked against v3 yet.
+This server targets **Arcane v3.4.0** (`ARCANE_API_TARGET` in `src/constants.ts`).
+
+- **Spec:** `_docs/arcane-openapi.json` is Arcane's own OpenAPI spec for that release, generated in CI by Arcane's `arcane openapi` command (`.github/workflows/arcane-spec.yml`, which fails a PR if the vendored copy differs).
+- **Types:** `src/types/generated/arcane-api.ts` is generated from that spec (`npm run generate-types`, checked in CI). Read-only tools read responses through these types, so a field Arcane doesn't return fails the build.
+- **Paths:** the tools were first written against Arcane API v1. The client maps old paths to v3 routes (`LEGACY_PATH_REWRITES`), for example `/environments/{id}/…` to `/agents/{id}/…`.
+- **Contract tests:** `src/__tests__/contract/` checks every read-only tool's method, path and query parameters against the spec, then runs each tool on a response built from the spec's schema and fails on `undefined`, `null` or `[object Object]` in the output. `npm run contract` runs the route check on its own.
+- **Drift check:** every Monday the spec workflow builds the latest Arcane release's spec, runs the contract check against it and opens an issue if a tool would break.
+
+Write tools haven't been ported to v3 yet. `npm run build && node dist/contract/cli.js _docs/arcane-openapi.json --all` lists the ones whose routes no longer match.
+
+**Read-only enforcement on the Arcane side:** Arcane v3 supports scoped API keys (a key with its own permission grants) and a built-in Viewer role. Using a scoped read-only key, or a key owned by a Viewer user, makes Arcane refuse writes whatever tools are enabled here.
 
 Seven tools can't work on Arcane v3, so **every preset leaves them out** (`ARCANE_V3_UNAVAILABLE_TOOLS`):
 

@@ -6,7 +6,8 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { toolHandler } from "../utils/tool-helpers.js";
 import { moduleRegistrar, type ToolRegistry } from "./registry.js";
-import type { ContainerRegistry } from "../types/arcane-types.js";
+import type { ResponseOf } from "../types/v3.js";
+import { totalOf } from "../utils/format.js";
 
 export function registerRegistryTools(server: McpServer, registry?: ToolRegistry): void {
   const register = moduleRegistrar(server, registry, "registry");
@@ -29,26 +30,22 @@ export function registerRegistryTools(server: McpServer, registry?: ToolRegistry
     },
     },
     toolHandler(async ({ search, start, limit }, client) => {
-      const response = await client.get<{
-        data: ContainerRegistry[];
-        pagination: { total: number };
-      }>("/container-registries", { search, start, limit });
+      const response = await client.get<ResponseOf<"listContainerRegistries">>(
+        "/container-registries",
+        { search, start, limit }
+      );
+      const regs = response.data ?? [];
+      if (regs.length === 0) return "No container registries configured.";
 
-      if (!response.data || response.data.length === 0) {
-        return "No container registries configured.";
-      }
-
-      const lines = [`Found ${response.pagination.total} registries:\n`];
-      for (const reg of response.data) {
-        const status = reg.lastTestStatus || "untested";
-        lines.push(`${reg.name}`);
+      const lines = [`Found ${totalOf(response.pagination, regs.length)} registries:\n`];
+      for (const reg of regs) {
+        lines.push(`${reg.host}${reg.namespace ? `/${reg.namespace}` : ""}`);
         lines.push(`    ID: ${reg.id}`);
-        lines.push(`    URL: ${reg.url}`);
-        lines.push(`    Type: ${reg.type}`);
-        lines.push(`    Status: ${status}`);
+        if (reg.description) lines.push(`    Description: ${reg.description}`);
+        lines.push(`    Type: ${reg.registryType ?? "generic"}`);
+        lines.push(`    Enabled: ${reg.enabled === false ? "No" : "Yes"}`);
         lines.push("");
       }
-
       return lines.join("\n");
     })
   );
@@ -70,21 +67,21 @@ export function registerRegistryTools(server: McpServer, registry?: ToolRegistry
     },
     },
     toolHandler(async ({ registryId }, client) => {
-      const response = await client.get<{ data: ContainerRegistry }>(
+      const { data: reg } = await client.get<ResponseOf<"getContainerRegistry">>(
         `/container-registries/${registryId}`
       );
-
-      const reg = response.data;
       const lines = [
-        `Registry: ${reg.name}`,
+        `Registry: ${reg.host}${reg.namespace ? `/${reg.namespace}` : ""}`,
         `  ID: ${reg.id}`,
-        `  URL: ${reg.url}`,
-        `  Type: ${reg.type}`,
+        `  URL: ${reg.url || reg.host}`,
+        `  Type: ${reg.registryType ?? "generic"}`,
         `  Username: ${reg.username || "N/A"}`,
-        `  Created: ${reg.createdAt || "N/A"}`,
-        `  Last Test: ${reg.lastTestAt || "Never"} (${reg.lastTestStatus || "N/A"})`,
+        `  Insecure: ${reg.insecure ? "Yes" : "No"}`,
+        `  Enabled: ${reg.enabled === false ? "No" : "Yes"}`,
+        `  Created: ${reg.createdAt}`,
       ];
-
+      if (reg.description) lines.push(`  Description: ${reg.description}`);
+      if (reg.repositoryNames?.length) lines.push(`  Repositories: ${reg.repositoryNames.join(", ")}`);
       return lines.join("\n");
     })
   );

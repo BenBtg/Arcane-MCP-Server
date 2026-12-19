@@ -6,6 +6,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { toolHandler } from "../utils/tool-helpers.js";
 import { moduleRegistrar, type ToolRegistry } from "./registry.js";
+import type { ResponseOf } from "../types/v3.js";
 import { DOCKER_SHORT_ID_LENGTH, MAX_DISPLAY_LABELS, DEFAULT_PAGINATION_START, DEFAULT_PAGINATION_LIMIT } from "../constants.js";
 import type { Container } from "../types/arcane-types.js";
 import { formatTimestamp } from "../utils/format.js";
@@ -350,14 +351,18 @@ export function registerContainerTools(server: McpServer, registry?: ToolRegistr
     },
     },
     toolHandler(async ({ environmentId, includeInternal }, client) => {
-      const response = await client.get<{
-        running: number;
-        stopped: number;
-        paused: number;
-        total: number;
-      }>(`/environments/${environmentId}/containers/counts`, { includeInternal });
-
-      return `Container Counts:\n  Total: ${response.total}\n  Running: ${response.running}\n  Stopped: ${response.stopped}\n  Paused: ${response.paused || 0}`;
+      const { data: c } = await client.get<ResponseOf<"container-status-counts">>(
+        `/environments/${environmentId}/containers/counts`,
+        { includeInternal }
+      );
+      return [
+        "Container Counts:",
+        `  Total: ${c.totalContainers}`,
+        `  Running: ${c.runningContainers}`,
+        `  Stopped: ${c.stoppedContainers}`,
+        `  Unhealthy: ${c.unhealthyContainers}`,
+        `  Updates available: ${c.updatesAvailable}`,
+      ].join("\n");
     })
   );
 

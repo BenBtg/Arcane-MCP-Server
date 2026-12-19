@@ -6,7 +6,8 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { toolHandler } from "../utils/tool-helpers.js";
 import { moduleRegistrar, type ToolRegistry } from "./registry.js";
-import { formatSizeGB } from "../utils/format.js";
+import type { ResponseOf } from "../types/v3.js";
+import { formatDockerInfo } from "./formatters.js";
 import type { Environment } from "../types/arcane-types.js";
 
 export function registerEnvironmentTools(server: McpServer, registry?: ToolRegistry): void {
@@ -236,11 +237,16 @@ export function registerEnvironmentTools(server: McpServer, registry?: ToolRegis
     },
     },
     toolHandler(async ({ environmentId }, client) => {
-      const response = await client.get<{ data: { version: string; buildTime?: string } }>(
+      const { data: v } = await client.get<ResponseOf<"getEnvironmentVersion">>(
         `/environments/${environmentId}/version`
       );
-
-      return `Agent Version: ${response.data.version}${response.data.buildTime ? `\nBuild Time: ${response.data.buildTime}` : ""}`;
+      const lines = [
+        `Version: ${v.displayVersion || v.currentVersion}`,
+        `  Revision: ${v.shortRevision || v.revision}`,
+      ];
+      if (v.buildTime) lines.push(`  Build Time: ${v.buildTime}`);
+      if (v.updateAvailable) lines.push(`  Update available: ${v.newestVersion ?? "yes"}${v.releaseUrl ? ` (${v.releaseUrl})` : ""}`);
+      return lines.join("\n");
     })
   );
 
@@ -261,33 +267,10 @@ export function registerEnvironmentTools(server: McpServer, registry?: ToolRegis
     },
     },
     toolHandler(async ({ environmentId }, client) => {
-      const response = await client.get<{
-        data: {
-          serverVersion: string;
-          operatingSystem: string;
-          architecture: string;
-          containers: number;
-          containersRunning: number;
-          containersStopped: number;
-          images: number;
-          memTotal: number;
-          ncpu: number;
-        };
-      }>(`/environments/${environmentId}/system/docker-info`);
-
-      const info = response.data;
-      const lines = [
-        "Docker System Info:",
-        `  Version: ${info.serverVersion}`,
-        `  OS: ${info.operatingSystem}`,
-        `  Architecture: ${info.architecture}`,
-        `  CPUs: ${info.ncpu}`,
-        `  Memory: ${formatSizeGB(info.memTotal)}`,
-        `  Containers: ${info.containers} (${info.containersRunning} running, ${info.containersStopped} stopped)`,
-        `  Images: ${info.images}`,
-      ];
-
-      return lines.join("\n");
+      const info = await client.get<ResponseOf<"get-docker-info">>(
+        `/environments/${environmentId}/system/docker-info`
+      );
+      return formatDockerInfo(info);
     })
   );
 

@@ -6,8 +6,9 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { toolHandler } from "../utils/tool-helpers.js";
 import { moduleRegistrar, type ToolRegistry } from "./registry.js";
-import { formatSizeGB, formatSizeMB } from "../utils/format.js";
-import { SECONDS_PER_HOUR } from "../constants.js";
+import type { ResponseOf } from "../types/v3.js";
+import { formatDockerInfo } from "./formatters.js";
+import { formatSizeMB } from "../utils/format.js";
 
 export function registerSystemTools(server: McpServer, registry?: ToolRegistry): void {
   const register = moduleRegistrar(server, registry, "system");
@@ -26,15 +27,8 @@ export function registerSystemTools(server: McpServer, registry?: ToolRegistry):
       inputSchema: {},
     },
     toolHandler(async (_params, client) => {
-      const response = await client.get<{
-        status: string;
-        version?: string;
-        uptime?: number;
-      }>("/health");
-
-      const uptimeHours = response.uptime ? (response.uptime / SECONDS_PER_HOUR).toFixed(1) : "unknown";
-
-      return `Health Status: ${response.status}\n  Version: ${response.version || "unknown"}\n  Uptime: ${uptimeHours} hours`;
+      const h = await client.get<ResponseOf<"health-check">>("/health");
+      return `Health Status: ${h.status}`;
     })
   );
 
@@ -55,36 +49,10 @@ export function registerSystemTools(server: McpServer, registry?: ToolRegistry):
     },
     },
     toolHandler(async ({ environmentId }, client) => {
-      const response = await client.get<{
-        data: {
-          serverVersion: string;
-          operatingSystem: string;
-          architecture: string;
-          containers: number;
-          containersRunning: number;
-          containersStopped: number;
-          images: number;
-          memTotal: number;
-          ncpu: number;
-          driver: string;
-        };
-      }>(`/environments/${environmentId}/system/docker-info`);
-
-      const info = response.data;
-
-      const lines = [
-        "Docker System Information:",
-        `  Version: ${info.serverVersion}`,
-        `  OS: ${info.operatingSystem}`,
-        `  Architecture: ${info.architecture}`,
-        `  Storage Driver: ${info.driver}`,
-        `  CPUs: ${info.ncpu}`,
-        `  Memory: ${formatSizeGB(info.memTotal)}`,
-        `  Containers: ${info.containers} (${info.containersRunning} running, ${info.containersStopped} stopped)`,
-        `  Images: ${info.images}`,
-      ];
-
-      return lines.join("\n");
+      const info = await client.get<ResponseOf<"get-docker-info">>(
+        `/environments/${environmentId}/system/docker-info`
+      );
+      return formatDockerInfo(info, "Docker System Information:");
     })
   );
 
@@ -276,18 +244,14 @@ export function registerSystemTools(server: McpServer, registry?: ToolRegistry):
       inputSchema: {},
     },
     toolHandler(async (_params, client) => {
-      const response = await client.get<{
-        version: string;
-        buildTime?: string;
-        gitCommit?: string;
-      }>("/version");
-
+      const v = await client.get<ResponseOf<"getAppVersion">>("/app/version");
       const lines = [
-        `Arcane Version: ${response.version}`,
-        `  Build Time: ${response.buildTime || "unknown"}`,
-        `  Git Commit: ${response.gitCommit || "unknown"}`,
+        `Arcane Version: ${v.displayVersion || v.currentVersion}`,
+        `  Revision: ${v.shortRevision || v.revision}`,
+        `  Build Time: ${v.buildTime || "unknown"}`,
+        `  Go ${v.goVersion}, Node ${v.nodeVersion}`,
       ];
-
+      if (v.updateAvailable) lines.push(`  Update available: ${v.newestVersion ?? "yes"}${v.releaseUrl ? ` (${v.releaseUrl})` : ""}`);
       return lines.join("\n");
     })
   );

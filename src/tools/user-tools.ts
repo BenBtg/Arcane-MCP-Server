@@ -6,7 +6,9 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { toolHandler } from "../utils/tool-helpers.js";
 import { moduleRegistrar, type ToolRegistry } from "./registry.js";
-import type { User } from "../types/arcane-types.js";
+import type { ResponseOf } from "../types/v3.js";
+import { formatUser } from "./formatters.js";
+import { totalOf } from "../utils/format.js";
 
 export function registerUserTools(server: McpServer, registry?: ToolRegistry): void {
   const register = moduleRegistrar(server, registry, "user");
@@ -29,30 +31,12 @@ export function registerUserTools(server: McpServer, registry?: ToolRegistry): v
     },
     },
     toolHandler(async ({ search, start, limit }, client) => {
-      const response = await client.get<{
-        data: User[];
-        pagination: { total: number };
-      }>("/users", { search, start, limit });
+      const response = await client.get<ResponseOf<"listUsers">>("/users", { search, start, limit });
+      const users = response.data ?? [];
+      if (users.length === 0) return "No users found.";
 
-      if (!response.data || response.data.length === 0) {
-        return "No users found.";
-      }
-
-      const lines = [`Found ${response.pagination.total} users:\n`];
-      for (const user of response.data) {
-        lines.push(`${user.username}`);
-        lines.push(`    ID: ${user.id}`);
-        lines.push(`    Role: ${user.role}`);
-        lines.push(`    Created: ${user.createdAt}`);
-        if (user.lastLoginAt) {
-          lines.push(`    Last Login: ${user.lastLoginAt}`);
-        }
-        if (user.oidcSubject) {
-          lines.push(`    OIDC: Yes`);
-        }
-        lines.push("");
-      }
-
+      const lines = [`Found ${totalOf(response.pagination, users.length)} users:\n`];
+      for (const user of users) lines.push(formatUser(user, "    "), "");
       return lines.join("\n");
     })
   );
@@ -74,19 +58,8 @@ export function registerUserTools(server: McpServer, registry?: ToolRegistry): v
     },
     },
     toolHandler(async ({ userId }, client) => {
-      const response = await client.get<{ data: User }>(`/users/${userId}`);
-
-      const user = response.data;
-      const lines = [
-        `User: ${user.username}`,
-        `  ID: ${user.id}`,
-        `  Role: ${user.role}`,
-        `  Created: ${user.createdAt}`,
-        `  Last Login: ${user.lastLoginAt || "Never"}`,
-        `  OIDC: ${user.oidcSubject ? "Yes" : "No"}`,
-      ];
-
-      return lines.join("\n");
+      const { data: user } = await client.get<ResponseOf<"getUser">>(`/users/${userId}`);
+      return formatUser(user, "  ");
     })
   );
 

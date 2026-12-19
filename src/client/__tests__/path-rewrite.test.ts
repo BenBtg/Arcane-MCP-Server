@@ -28,7 +28,7 @@ describe("rewriteLegacyPath (Arcane v1 paths -> v3 routes)", () => {
     ["/environments/0/gitops-syncs/s1/status", "/agents/0/gitops/syncs/s1"],
     ["/environments/0/notifications/settings", "/notifications/settings"],
     ["/settings/public", "/agents/0/settings/public"],
-    ["/templates/variables", "/agents/0/templates/variables"],
+    ["/templates/variables", "/variables"],
   ])("%s -> %s", (from, to) => {
     expect(rewriteLegacyPath(from)).toBe(to);
   });

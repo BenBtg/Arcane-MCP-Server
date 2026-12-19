@@ -6,8 +6,10 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { toolHandler } from "../utils/tool-helpers.js";
 import { moduleRegistrar, type ToolRegistry } from "./registry.js";
+import type { ResponseOf } from "../types/v3.js";
+import { totalOf } from "../utils/format.js";
 import { validatePath } from "../utils/format.js";
-import type { Build, BuildDetails, WorkspaceFile } from "../types/arcane-types.js";
+import type { Build, WorkspaceFile } from "../types/arcane-types.js";
 
 export function registerBuildTools(server: McpServer, registry?: ToolRegistry): void {
   const register = moduleRegistrar(server, registry, "build");
@@ -79,28 +81,23 @@ export function registerBuildTools(server: McpServer, registry?: ToolRegistry): 
       },
     },
     toolHandler(async ({ environmentId, status, search, start, limit }, client) => {
-      const response = await client.get<{
-        data: Build[];
-        pagination: { total: number; start: number; limit: number };
-      }>(`/environments/${environmentId}/images/builds`, {
-        status, search, start, limit,
-      });
+      const response = await client.get<ResponseOf<"list-image-builds">>(
+        `/environments/${environmentId}/images/builds`,
+        { status, search, start, limit, includeTotal: true }
+      );
+      const builds = response.data ?? [];
+      if (builds.length === 0) return "No builds found.";
 
-      if (!response.data || response.data.length === 0) {
-        return "No builds found.";
-      }
-
-      const lines = [`Found ${response.pagination.total} builds:\n`];
-      for (const build of response.data) {
-        lines.push(`[${build.status.toUpperCase()}] ${build.tag || build.id}`);
-        lines.push(`    Build ID: ${build.id}`);
-        if (build.provider) lines.push(`    Provider: ${build.provider}`);
-        if (build.startedAt) lines.push(`    Started: ${build.startedAt}`);
-        if (build.completedAt) lines.push(`    Completed: ${build.completedAt}`);
-        if (build.error) lines.push(`    Error: ${build.error}`);
+      const lines = [`Found ${totalOf(response.pagination, builds.length)} builds:\n`];
+      for (const b of builds) {
+        lines.push(`[${b.status.toUpperCase()}] ${b.tags?.join(", ") || b.id}`);
+        lines.push(`    Build ID: ${b.id}`);
+        if (b.provider) lines.push(`    Provider: ${b.provider}`);
+        lines.push(`    Created: ${b.createdAt}`);
+        if (b.completedAt) lines.push(`    Completed: ${b.completedAt}${b.durationMs ? ` (${Math.round(b.durationMs / 1000)}s)` : ""}`);
+        if (b.errorMessage) lines.push(`    Error: ${b.errorMessage}`);
         lines.push("");
       }
-
       return lines.join("\n");
     })
   );
@@ -123,34 +120,28 @@ export function registerBuildTools(server: McpServer, registry?: ToolRegistry): 
       },
     },
     toolHandler(async ({ environmentId, buildId }, client) => {
-      const response = await client.get<{ data: BuildDetails }>(
+      const { data: b } = await client.get<ResponseOf<"get-image-build">>(
         `/environments/${environmentId}/images/builds/${buildId}`
       );
-
-      const build = response.data;
       const lines = [
-        `Build Details:`,
-        `  Build ID: ${build.id}`,
-        `  Status: ${build.status}`,
-        `  Tag: ${build.tag || "N/A"}`,
-        `  Platform: ${build.platform || "default"}`,
+        "Build Details:",
+        `  Build ID: ${b.id}`,
+        `  Status: ${b.status}`,
+        `  Tags: ${b.tags?.join(", ") || "N/A"}`,
+        `  Platforms: ${b.platforms?.join(", ") || "default"}`,
+        `  Context: ${b.contextDir}${b.dockerfile ? ` (${b.dockerfile})` : ""}`,
+        `  Created: ${b.createdAt}${b.username ? ` by ${b.username}` : ""}`,
       ];
-      if (build.gitUrl) lines.push(`  Git URL: ${build.gitUrl}`);
-      if (build.startedAt) lines.push(`  Started: ${build.startedAt}`);
-      if (build.completedAt) lines.push(`  Completed: ${build.completedAt}`);
-      if (build.error) lines.push(`  Error: ${build.error}`);
-      if (build.buildArgs && Object.keys(build.buildArgs).length > 0) {
-        lines.push(`  Build Args:`);
-        for (const [key, value] of Object.entries(build.buildArgs)) {
-          lines.push(`    ${key}=${value}`);
-        }
+      if (b.completedAt) lines.push(`  Completed: ${b.completedAt}`);
+      if (b.digest) lines.push(`  Digest: ${b.digest}`);
+      if (b.errorMessage) lines.push(`  Error: ${b.errorMessage}`);
+      if (b.buildArgs && Object.keys(b.buildArgs).length > 0) {
+        lines.push("  Build Args:");
+        for (const [key, value] of Object.entries(b.buildArgs)) lines.push(`    ${key}=${String(value)}`);
       }
-      if (build.logs) {
-        lines.push("");
-        lines.push("Build Logs:");
-        lines.push(build.logs);
+      if (b.output) {
+        lines.push("", `Build Output${b.outputTruncated ? " (truncated)" : ""}:`, b.output);
       }
-
       return lines.join("\n");
     })
   );
@@ -215,12 +206,12 @@ export function registerBuildTools(server: McpServer, registry?: ToolRegistry): 
     toolHandler(async ({ environmentId, path }, client) => {
       validatePath(path);
 
-      const response = await client.get<{ data: { content: string; path: string } }>(
+      const { data: file } = await client.get<ResponseOf<"get-build-workspace-file">>(
         `/environments/${environmentId}/builds/browse/content`,
-        { path, relativePath: path }
+        { relativePath: path }
       );
 
-      return `File: ${response.data.path}\n\n${response.data.content}`;
+      return `File: ${file.path}\n\n${file.content ?? "(no text content)"}`;
     })
   );
 

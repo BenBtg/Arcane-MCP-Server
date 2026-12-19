@@ -6,6 +6,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { toolHandler } from "../utils/tool-helpers.js";
 import { moduleRegistrar, type ToolRegistry } from "./registry.js";
+import type { ResponseOf } from "../types/v3.js";
 
 export function registerNotificationTools(server: McpServer, registry?: ToolRegistry): void {
   const register = moduleRegistrar(server, registry, "notification");
@@ -26,29 +27,16 @@ export function registerNotificationTools(server: McpServer, registry?: ToolRegi
     },
     },
     toolHandler(async ({ environmentId }, client) => {
-      const response = await client.get<{
-        data: {
-          enabled: boolean;
-          onContainerStart: boolean;
-          onContainerStop: boolean;
-          onContainerHealth: boolean;
-          onImageUpdate: boolean;
-          onBackupComplete: boolean;
-        };
-      }>(`/environments/${environmentId}/notifications/settings`);
-
-      const settings = response.data;
-      const lines = [
-        `Notification Settings:`,
-        `  Enabled: ${settings.enabled ? "Yes" : "No"}`,
-        `  Container Start: ${settings.onContainerStart ? "Yes" : "No"}`,
-        `  Container Stop: ${settings.onContainerStop ? "Yes" : "No"}`,
-        `  Container Health: ${settings.onContainerHealth ? "Yes" : "No"}`,
-        `  Image Update: ${settings.onImageUpdate ? "Yes" : "No"}`,
-        `  Backup Complete: ${settings.onBackupComplete ? "Yes" : "No"}`,
-      ];
-
-      return lines.join("\n");
+      // v3: global list of per-provider settings. `config` can hold credentials,
+      // so only the provider and its enabled flag are shown.
+      const settings = await client.get<ResponseOf<"get-all-notification-settings">>(
+        `/environments/${environmentId}/notifications/settings`
+      );
+      if (!settings || settings.length === 0) return "No notification providers configured.";
+      return [
+        "Notification providers:",
+        ...settings.map((s) => `  ${s.provider}: ${s.enabled ? "enabled" : "disabled"}`),
+      ].join("\n");
     })
   );
 

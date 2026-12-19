@@ -6,7 +6,9 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { toolHandler } from "../utils/tool-helpers.js";
 import { moduleRegistrar, type ToolRegistry } from "./registry.js";
-import type { ImageUpdateResponse, BatchImageUpdateResponse, ImageUpdateSummary } from "../types/arcane-types.js";
+import type { ResponseOf } from "../types/v3.js";
+import { formatImageUpdateSummary } from "./formatters.js";
+import type { ImageUpdateResponse, BatchImageUpdateResponse } from "../types/arcane-types.js";
 
 export function registerImageUpdateTools(server: McpServer, registry?: ToolRegistry): void {
   const register = moduleRegistrar(server, registry, "image-update");
@@ -29,16 +31,21 @@ export function registerImageUpdateTools(server: McpServer, registry?: ToolRegis
     },
     },
     toolHandler(async ({ environmentId, imageRef }, client) => {
-      const response = await client.get<{ data: ImageUpdateResponse }>(
+      const { data: u } = await client.get<ResponseOf<"check-image-update">>(
         `/environments/${environmentId}/image-updates/check`,
         { imageRef }
       );
-
-      const u = response.data;
-      if (u.updateAvailable) {
-        return `Update available for ${u.imageRef}!\n  Current: ${u.currentDigest?.substring(0, 12) || u.currentTag || "unknown"}\n  Latest: ${u.latestDigest?.substring(0, 12) || u.latestTag || "unknown"}`;
-      }
-      return `${u.imageRef} is up to date.`;
+      const ref = u.imageRef || imageRef;
+      if (u.error) return `Could not check ${ref}: ${u.error}`;
+      if (u.blocked) return `Update check for ${ref} is blocked: ${u.blockedReason ?? "no reason given"}`;
+      if (!u.hasUpdate) return `${ref} is up to date (${u.currentVersion}).`;
+      const lines = [
+        `Update available for ${ref} (${u.updateType}):`,
+        `  Current: ${u.currentVersion}${u.currentDigest ? ` ${u.currentDigest.substring(0, 19)}` : ""}`,
+        `  Latest: ${u.latestVersion ?? "unknown"}${u.latestDigest ? ` ${u.latestDigest.substring(0, 19)}` : ""}`,
+      ];
+      if (u.releaseUrl) lines.push(`  Release notes: ${u.releaseUrl}`);
+      return lines.join("\n");
     })
   );
 
@@ -166,20 +173,10 @@ export function registerImageUpdateTools(server: McpServer, registry?: ToolRegis
     },
     },
     toolHandler(async ({ environmentId }, client) => {
-      const response = await client.get<{ data: ImageUpdateSummary }>(
+      const { data: s } = await client.get<ResponseOf<"get-update-summary">>(
         `/environments/${environmentId}/image-updates/summary`
       );
-
-      const s = response.data;
-      const lines = [
-        `Image Update Summary:`,
-        `  Total Images: ${s.totalImages}`,
-        `  Checked: ${s.checkedImages}`,
-        `  Updates Available: ${s.updatesAvailable}`,
-        `  Last Checked: ${s.lastCheckedAt || "Never"}`,
-      ];
-
-      return lines.join("\n");
+      return formatImageUpdateSummary(s);
     })
   );
 
