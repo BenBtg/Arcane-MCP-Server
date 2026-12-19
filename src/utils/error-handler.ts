@@ -122,6 +122,20 @@ export async function parseApiError(response: Response, path: string): Promise<A
     if (body.error && typeof body.error === "string") message = body.error;
     if (body.code && typeof body.code === "string") code = body.code;
     if (body.details) details = body.details;
+    // Arcane v3 returns RFC 9457 problem details: { title, status, detail, errors[] }
+    if (typeof body.detail === "string" && body.detail) message = body.detail;
+    else if (typeof body.title === "string" && body.title && message.startsWith("HTTP ")) message = body.title;
+    if (Array.isArray(body.errors) && body.errors.length > 0) {
+      const reasons = body.errors
+        .map((e) => {
+          const item = e as { message?: unknown; location?: unknown };
+          if (typeof item?.message !== "string") return undefined;
+          return typeof item.location === "string" ? `${item.location}: ${item.message}` : item.message;
+        })
+        .filter((m): m is string => Boolean(m));
+      if (reasons.length > 0) message = `${message} (${reasons.join("; ")})`;
+      details ??= body.errors;
+    }
   } catch (parseError) {
     logger.debug(`Failed to parse error response as JSON: ${parseError instanceof Error ? parseError.message : String(parseError)}`);
     message = response.statusText || message;
