@@ -9,6 +9,26 @@ import { moduleRegistrar, type ToolRegistry } from "./registry.js";
 import { MAX_DISPLAY_SERVICES } from "../constants.js";
 import type { Project } from "../types/arcane-types.js";
 
+/** Fields Arcane v3 adds to projects. v3 `services` are compose configs with no status; live state is in `runtimeServices`. */
+interface V3ProjectFields {
+  runtimeServices?: Array<{ name?: string; status?: string; health?: string; containerCount?: number }>;
+  serviceCount?: number;
+  runningCount?: number;
+}
+
+type DisplayService = { name?: string; status?: string; health?: string; containerCount?: number };
+
+export function projectServices(p: Project & V3ProjectFields): DisplayService[] {
+  if (Array.isArray(p.runtimeServices) && p.runtimeServices.length > 0) return p.runtimeServices;
+  return (p.services as DisplayService[] | undefined) || [];
+}
+
+export function formatService(svc: DisplayService): string {
+  const name = svc.name || "(unnamed)";
+  const state = [svc.status, svc.health].filter(Boolean).join(", ");
+  return state ? `${name}: ${state}` : name;
+}
+
 export function registerProjectTools(server: McpServer, registry?: ToolRegistry): void {
   const register = moduleRegistrar(server, registry, "project");
 
@@ -45,16 +65,23 @@ export function registerProjectTools(server: McpServer, registry?: ToolRegistry)
 
       const lines = [`Found ${response.pagination.total} projects:\n`];
       for (const project of response.data) {
-        const status = project.status === "running" ? "[RUNNING]" : "[STOPPED]";
+        const p = project as Project & V3ProjectFields;
+        const status = `[${(project.status || "unknown").toUpperCase()}]`;
+        const services = projectServices(p);
+        const total = p.serviceCount ?? services.length;
         lines.push(`${status} ${project.name}`);
         lines.push(`    ID: ${project.id}`);
-        lines.push(`    Services: ${project.services?.length || 0}`);
-        if (project.services && project.services.length > 0) {
-          for (const svc of project.services.slice(0, MAX_DISPLAY_SERVICES)) {
-            lines.push(`      - ${svc.name}: ${svc.status}`);
+        lines.push(
+          p.runningCount !== undefined
+            ? `    Services: ${p.runningCount}/${total} running`
+            : `    Services: ${total}`
+        );
+        if (services.length > 0) {
+          for (const svc of services.slice(0, MAX_DISPLAY_SERVICES)) {
+            lines.push(`      - ${formatService(svc)}`);
           }
-          if (project.services.length > MAX_DISPLAY_SERVICES) {
-            lines.push(`      ... and ${project.services.length - MAX_DISPLAY_SERVICES} more`);
+          if (services.length > MAX_DISPLAY_SERVICES) {
+            lines.push(`      ... and ${services.length - MAX_DISPLAY_SERVICES} more`);
           }
         }
         lines.push("");
@@ -98,8 +125,13 @@ export function registerProjectTools(server: McpServer, registry?: ToolRegistry)
         "Services:",
       ];
 
-      for (const svc of proj.services || []) {
-        lines.push(`  - ${svc.name}: ${svc.status} (${svc.containerCount || 0} containers)`);
+      const p = proj as Project & V3ProjectFields;
+      if (p.runningCount !== undefined) {
+        lines.splice(3, 0, `  Running: ${p.runningCount}/${p.serviceCount ?? projectServices(p).length} services`);
+      }
+      for (const svc of projectServices(p)) {
+        const count = svc.containerCount !== undefined ? ` (${svc.containerCount} containers)` : "";
+        lines.push(`  - ${formatService(svc)}${count}`);
       }
 
       return lines.join("\n");
