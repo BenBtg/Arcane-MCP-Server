@@ -151,3 +151,10 @@ export const ARCANE_V3_UNAVAILABLE_TOOLS: ReadonlySet<string> = new Set([
   "arcane_swarm_get_service_logs", // v3 streams service logs over websocket only
   "arcane_environment_get_deployment_snippets", // v3: POST that mints an enrollment token
 ]);
+
+/**
+ * Arcane release this server's routes, parameters and response types are written against.
+ * The vendored spec in _docs/arcane-openapi.json is generated from this tag by
+ * .github/workflows/arcane-spec.yml (Arcane's own `arcane openapi` command).
+ */
+export const ARCANE_API_TARGET = "v3.4.0";
