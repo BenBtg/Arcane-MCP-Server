@@ -43,11 +43,11 @@ jobs:
           echo "Target $TARGET, latest release $LATEST"
 
       - name: Fetch Arcane go.mod for toolchain version
-        run: curl -fsSL "https://raw.githubusercontent.com/getarcaneapp/arcane/${{ steps.v.outputs.latest }}/backend/go.mod" -o /tmp/arcane-go.mod
+        run: curl -fsSL "https://raw.githubusercontent.com/getarcaneapp/arcane/${{ steps.v.outputs.latest }}/backend/go.mod" --create-dirs -o /tmp/arcane-gomod/go.mod
 
       - uses: actions/setup-go@v5
         with:
-          go-version-file: /tmp/arcane-go.mod
+          go-version-file: /tmp/arcane-gomod/go.mod
           cache: false
 
       - uses: actions/setup-node@v4
