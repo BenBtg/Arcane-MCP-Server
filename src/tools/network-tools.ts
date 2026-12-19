@@ -6,6 +6,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { toolHandler } from "../utils/tool-helpers.js";
 import { moduleRegistrar, type ToolRegistry } from "./registry.js";
+import type { ResponseOf } from "../types/v3.js";
 import { DOCKER_SHORT_ID_LENGTH } from "../constants.js";
 import type { Network } from "../types/arcane-types.js";
 
@@ -218,14 +219,10 @@ export function registerNetworkTools(server: McpServer, registry?: ToolRegistry)
     },
     },
     toolHandler(async ({ environmentId }, client) => {
-      const response = await client.get<{
-        total: number;
-        bridge: number;
-        overlay: number;
-        other: number;
-      }>(`/environments/${environmentId}/networks/counts`);
-
-      return `Network Counts:\n  Total: ${response.total}\n  Bridge: ${response.bridge || 0}\n  Overlay: ${response.overlay || 0}\n  Other: ${response.other || 0}`;
+      const { data: c } = await client.get<ResponseOf<"network-counts">>(
+        `/environments/${environmentId}/networks/counts`
+      );
+      return `Network Counts:\n  Total: ${c.total}\n  In use: ${c.inuse}\n  Unused: ${c.unused}`;
     })
   );
 

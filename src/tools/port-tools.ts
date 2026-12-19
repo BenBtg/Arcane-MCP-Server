@@ -6,7 +6,8 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { toolHandler } from "../utils/tool-helpers.js";
 import { moduleRegistrar, type ToolRegistry } from "./registry.js";
-import type { PortMapping } from "../types/arcane-types.js";
+import type { ResponseOf } from "../types/v3.js";
+import { totalOf } from "../utils/format.js";
 
 export function registerPortTools(server: McpServer, registry?: ToolRegistry): void {
   const register = moduleRegistrar(server, registry, "port");
@@ -33,23 +34,20 @@ export function registerPortTools(server: McpServer, registry?: ToolRegistry): v
     },
     },
     toolHandler(async ({ environmentId, search, sort, order, start, limit }, client) => {
-      const response = await client.get<{
-        data: PortMapping[];
-        pagination: { total: number; start: number; limit: number };
-      }>(`/environments/${environmentId}/ports`, { search, sort, order, start, limit });
+      const response = await client.get<ResponseOf<"list-ports">>(
+        `/environments/${environmentId}/ports`,
+        { search, sort, order, start, limit }
+      );
+      const ports = response.data ?? [];
+      if (ports.length === 0) return "No port mappings found.";
 
-      if (!response.data || response.data.length === 0) {
-        return "No port mappings found.";
-      }
-
-      const lines = [`Found ${response.pagination.total} port mappings:\n`];
-      for (const port of response.data) {
-        const binding = port.publicPort
-          ? `${port.ip || "0.0.0.0"}:${port.publicPort} -> ${port.privatePort}/${port.protocol}`
-          : `${port.privatePort}/${port.protocol} (not published)`;
+      const lines = [`Found ${totalOf(response.pagination, ports.length)} port mappings:\n`];
+      for (const port of ports) {
+        const binding = port.isPublished && port.hostPort
+          ? `${port.hostIp || "0.0.0.0"}:${port.hostPort} -> ${port.containerPort}/${port.protocol}`
+          : `${port.containerPort}/${port.protocol} (not published)`;
         lines.push(`${port.containerName}: ${binding}`);
       }
-
       return lines.join("\n");
     })
   );

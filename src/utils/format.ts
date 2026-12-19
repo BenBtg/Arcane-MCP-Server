@@ -121,3 +121,12 @@ export function formatTimestamp(value: unknown): string {
   }
   return String(value);
 }
+
+/**
+ * Total for a "Found N ..." line from an Arcane v3 pagination block. Endpoints
+ * that skip counting report totalItems as -1; fall back to the rows returned.
+ */
+export function totalOf(pagination: { totalItems?: number } | undefined, returned: number): number {
+  const t = pagination?.totalItems;
+  return typeof t === "number" && t >= 0 ? t : returned;
+}

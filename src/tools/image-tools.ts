@@ -6,6 +6,8 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { toolHandler } from "../utils/tool-helpers.js";
 import { moduleRegistrar, type ToolRegistry } from "./registry.js";
+import type { ResponseOf } from "../types/v3.js";
+import { formatImageUpdateSummary } from "./formatters.js";
 import { formatSize, formatSizeMB, formatSizeGB, formatTimestamp } from "../utils/format.js";
 import { DOCKER_DIGEST_PREFIX_LENGTH, DOCKER_SHORT_ID_LENGTH } from "../constants.js";
 import type { Image } from "../types/arcane-types.js";
@@ -200,13 +202,16 @@ export function registerImageTools(server: McpServer, registry?: ToolRegistry): 
     },
     },
     toolHandler(async ({ environmentId }, client) => {
-      const response = await client.get<{
-        total: number;
-        size: number;
-        danglingCount?: number;
-      }>(`/environments/${environmentId}/images/counts`);
-
-      return `Image Statistics:\n  Total: ${response.total}\n  Total Size: ${formatSizeGB(response.size)}\n  Dangling: ${response.danglingCount || 0}`;
+      const { data: c } = await client.get<ResponseOf<"get-image-usage-counts">>(
+        `/environments/${environmentId}/images/counts`
+      );
+      return [
+        "Image Statistics:",
+        `  Total: ${c.totalImages}`,
+        `  In use: ${c.imagesInuse}`,
+        `  Unused: ${c.imagesUnused}`,
+        `  Total Size: ${formatSizeGB(c.totalImageSize)}`,
+      ].join("\n");
     })
   );
 
@@ -296,15 +301,10 @@ export function registerImageTools(server: McpServer, registry?: ToolRegistry): 
     },
     },
     toolHandler(async ({ environmentId }, client) => {
-      const response = await client.get<{
-        data: {
-          totalImages: number;
-          updatesAvailable: number;
-          lastChecked?: string;
-        };
-      }>(`/environments/${environmentId}/image-updates/summary`);
-
-      return `Update Summary:\n  Total Images: ${response.data.totalImages}\n  Updates Available: ${response.data.updatesAvailable}\n  Last Checked: ${response.data.lastChecked || "Never"}`;
+      const { data: s } = await client.get<ResponseOf<"get-update-summary">>(
+        `/environments/${environmentId}/image-updates/summary`
+      );
+      return formatImageUpdateSummary(s);
     })
   );
 

@@ -6,7 +6,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { toolHandler } from "../utils/tool-helpers.js";
 import { moduleRegistrar, type ToolRegistry } from "./registry.js";
-import type { Job } from "../types/arcane-types.js";
+import type { ResponseOf } from "../types/v3.js";
 
 export function registerJobTools(server: McpServer, registry?: ToolRegistry): void {
   const register = moduleRegistrar(server, registry, "job");
@@ -27,26 +27,22 @@ export function registerJobTools(server: McpServer, registry?: ToolRegistry): vo
     },
     },
     toolHandler(async ({ environmentId }, client) => {
-      const response = await client.get<{ data: Job[] }>(
-        `/environments/${environmentId}/jobs`
-      );
+      const res = await client.get<ResponseOf<"list-jobs">>(`/environments/${environmentId}/jobs`);
+      const jobs = res.jobs ?? [];
+      if (jobs.length === 0) return res.offline ? "Environment is offline; no job status available." : "No jobs found.";
 
-      if (!response.data || response.data.length === 0) {
-        return "No jobs found.";
-      }
-
-      const lines = [`Jobs:\n`];
-      for (const job of response.data) {
-        const status = job.enabled ? "[ENABLED]" : "[DISABLED]";
-        lines.push(`${status} ${job.name}`);
+      const lines = [`Jobs (${jobs.length}${res.timezone ? `, times in ${res.timezone}` : ""}):\n`];
+      for (const job of jobs) {
+        lines.push(`${job.enabled ? "[ENABLED]" : "[DISABLED]"} ${job.name}`);
         lines.push(`    ID: ${job.id}`);
-        lines.push(`    Type: ${job.type}`);
+        lines.push(`    Category: ${job.category}`);
         lines.push(`    Schedule: ${job.schedule || "manual"}`);
-        lines.push(`    Last Run: ${job.lastRunAt || "never"}`);
-        lines.push(`    Next Run: ${job.nextRunAt || "N/A"}`);
+        if (job.lastRun) lines.push(`    Last Run: ${job.lastRun.finishedAt || job.lastRun.startedAt || job.lastRun.createdAt} (${job.lastRun.status})`);
+        else lines.push("    Last Run: never");
+        lines.push(`    Next Run: ${job.nextRun || "N/A"}`);
+        if (job.lastError) lines.push(`    Last Error: ${job.lastError}`);
         lines.push("");
       }
-
       return lines.join("\n");
     })
   );
@@ -91,26 +87,24 @@ export function registerJobTools(server: McpServer, registry?: ToolRegistry): vo
     },
     },
     toolHandler(async ({ environmentId }, client) => {
-      const response = await client.get<{
-        data: Array<{
-          jobId: string;
-          jobName: string;
-          schedule: string;
-          enabled: boolean;
-        }>;
-      }>(`/environments/${environmentId}/job-schedules`);
-
-      if (!response.data || response.data.length === 0) {
-        return "No job schedules configured.";
-      }
-
-      const lines = ["Job Schedules:\n"];
-      for (const schedule of response.data) {
-        const status = schedule.enabled ? "[ON]" : "[OFF]";
-        lines.push(`${status} ${schedule.jobName}: ${schedule.schedule}`);
-      }
-
-      return lines.join("\n");
+      const cfg = await client.get<ResponseOf<"get-job-schedules">>(
+        `/environments/${environmentId}/job-schedules`
+      );
+      const intervals: Array<[string, string | undefined]> = [
+        ["Environment health", cfg.environmentHealthInterval],
+        ["Event cleanup", cfg.eventCleanupInterval],
+        ["Expired sessions cleanup", cfg.expiredSessionsCleanupInterval],
+        ["Auto update", cfg.autoUpdateInterval],
+        ["Docker client refresh", cfg.dockerClientRefreshInterval],
+        ["Polling", cfg.pollingInterval],
+        ["Scheduled prune", cfg.scheduledPruneInterval],
+        ["Vulnerability scan", cfg.vulnerabilityScanInterval],
+        ["Image auto-patch", cfg.imageAutoPatchInterval],
+        ["Auto heal", cfg.autoHealInterval],
+      ];
+      const set = intervals.filter(([, v]) => v);
+      if (set.length === 0) return "No job schedules configured.";
+      return ["Job Schedules:", ...set.map(([k, v]) => `  ${k}: ${v}`)].join("\n");
     })
   );
 

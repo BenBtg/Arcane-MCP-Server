@@ -6,7 +6,8 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { toolHandler } from "../utils/tool-helpers.js";
 import { moduleRegistrar, type ToolRegistry } from "./registry.js";
-import type { Template } from "../types/arcane-types.js";
+import type { ResponseOf } from "../types/v3.js";
+import { totalOf } from "../utils/format.js";
 
 export function registerTemplateTools(server: McpServer, registry?: ToolRegistry): void {
   const register = moduleRegistrar(server, registry, "template");
@@ -24,30 +25,26 @@ export function registerTemplateTools(server: McpServer, registry?: ToolRegistry
       },
       inputSchema: {
       search: z.string().optional().describe("Search query"),
-      category: z.string().optional().describe("Filter by category"),
+      source: z.enum(["local", "remote"]).optional().describe("Only local (custom) or only remote (registry) templates"),
       start: z.number().optional().default(0).describe("Pagination start"),
       limit: z.number().optional().default(20).describe("Items per page"),
     },
     },
-    toolHandler(async ({ search, category, start, limit }, client) => {
-      const response = await client.get<{
-        data: Template[];
-        pagination: { total: number };
-      }>("/templates", { search, category, start, limit });
+    toolHandler(async ({ search, source, start, limit }, client) => {
+      const type = source === undefined ? undefined : source === "remote" ? "true" : "false";
+      const response = await client.get<ResponseOf<"listTemplatesPaginated">>("/templates", { search, type, start, limit });
+      const templates = response.data ?? [];
+      if (templates.length === 0) return "No templates found.";
 
-      if (!response.data || response.data.length === 0) {
-        return "No templates found.";
-      }
-
-      const lines = [`Found ${response.pagination.total} templates:\n`];
-      for (const tmpl of response.data) {
-        lines.push(`${tmpl.name}`);
-        lines.push(`    ID: ${tmpl.id}`);
-        if (tmpl.category) lines.push(`    Category: ${tmpl.category}`);
-        if (tmpl.description) lines.push(`    Description: ${tmpl.description.substring(0, 80)}...`);
+      const lines = [`Found ${totalOf(response.pagination, templates.length)} templates:\n`];
+      for (const t of templates) {
+        lines.push(`${t.name || t.id}`);
+        lines.push(`    ID: ${t.id}`);
+        lines.push(`    Source: ${t.isRemote ? `remote${t.registry?.name ? ` (${t.registry.name})` : ""}` : "local"}`);
+        if (t.metadata?.tags?.length) lines.push(`    Tags: ${t.metadata.tags.join(", ")}`);
+        if (t.description) lines.push(`    Description: ${t.description.length > 80 ? `${t.description.substring(0, 80)}...` : t.description}`);
         lines.push("");
       }
-
       return lines.join("\n");
     })
   );
@@ -69,17 +66,18 @@ export function registerTemplateTools(server: McpServer, registry?: ToolRegistry
     },
     },
     toolHandler(async ({ templateId }, client) => {
-      const response = await client.get<{ data: Template }>(`/templates/${templateId}`);
-
-      const tmpl = response.data;
+      const { data: t } = await client.get<ResponseOf<"getTemplate">>(`/templates/${templateId}`);
       const lines = [
-        `Template: ${tmpl.name}`,
-        `  ID: ${tmpl.id}`,
-        `  Category: ${tmpl.category || "N/A"}`,
-        `  Source: ${tmpl.source || "N/A"}`,
-        `  Description: ${tmpl.description || "N/A"}`,
+        `Template: ${t.name || t.id}`,
+        `  ID: ${t.id}`,
+        `  Source: ${t.isRemote ? `remote${t.registry?.name ? ` (${t.registry.name})` : ""}` : t.isCustom ? "custom" : "local"}`,
+        `  Description: ${t.description || "N/A"}`,
       ];
-
+      const m = t.metadata;
+      if (m?.version) lines.push(`  Version: ${m.version}`);
+      if (m?.author) lines.push(`  Author: ${m.author}`);
+      if (m?.tags?.length) lines.push(`  Tags: ${m.tags.join(", ")}`);
+      if (m?.documentationUrl) lines.push(`  Docs: ${m.documentationUrl}`);
       return lines.join("\n");
     })
   );
@@ -206,17 +204,14 @@ export function registerTemplateTools(server: McpServer, registry?: ToolRegistry
       },
     },
     toolHandler(async (_params, client) => {
-      const response = await client.get<{ data: Record<string, string> }>("/templates/variables");
-
-      if (!response.data || Object.keys(response.data).length === 0) {
-        return "No global variables configured.";
+      const { data: vars } = await client.get<ResponseOf<"listVariables">>("/templates/variables");
+      if (!vars || vars.length === 0) return "No global variables configured.";
+      const lines = ["Global Variables:\n"];
+      for (const v of vars) {
+        const value = v.isSecret ? "<secret>" : (v.value ?? "");
+        const scope = v.allEnvironments ? "all environments" : `${v.environmentIds?.length ?? 0} environment(s)`;
+        lines.push(`  ${v.key ?? v.id}: ${value} (${scope})`);
       }
-
-      const lines = ["Global Template Variables:\n"];
-      for (const [key, value] of Object.entries(response.data)) {
-        lines.push(`  ${key}: ${value}`);
-      }
-
       return lines.join("\n");
     })
   );

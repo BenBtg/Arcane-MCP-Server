@@ -6,7 +6,8 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { toolHandler } from "../utils/tool-helpers.js";
 import { moduleRegistrar, type ToolRegistry } from "./registry.js";
-import type { UpdaterResult, UpdaterStatus, UpdateRecord } from "../types/arcane-types.js";
+import type { ResponseOf } from "../types/v3.js";
+import type { UpdaterResult } from "../types/arcane-types.js";
 
 export function registerUpdaterTools(server: McpServer, registry?: ToolRegistry): void {
   const register = moduleRegistrar(server, registry, "updater");
@@ -102,20 +103,16 @@ export function registerUpdaterTools(server: McpServer, registry?: ToolRegistry)
     },
     },
     toolHandler(async ({ environmentId }, client) => {
-      const response = await client.get<{ data: UpdaterStatus }>(
+      const { data: s } = await client.get<ResponseOf<"get-updater-status">>(
         `/environments/${environmentId}/updater/status`
       );
-
-      const s = response.data;
-      const lines = [
-        `Updater Status:`,
-        `  Running: ${s.running ? "Yes" : "No"}`,
-        `  Schedule: ${s.schedule || "Not configured"}`,
-        `  Last Run: ${s.lastRunAt || "Never"}`,
-        `  Next Run: ${s.nextRunAt || "N/A"}`,
-      ];
-
-      return lines.join("\n");
+      const busy = s.updatingContainers + s.updatingProjects > 0;
+      return [
+        "Updater Status:",
+        `  Updating now: ${busy ? "Yes" : "No"}`,
+        `  Containers updating: ${s.updatingContainers}${s.containerIds?.length ? ` (${s.containerIds.join(", ")})` : ""}`,
+        `  Projects updating: ${s.updatingProjects}${s.projectIds?.length ? ` (${s.projectIds.join(", ")})` : ""}`,
+      ].join("\n");
     })
   );
 
@@ -137,24 +134,28 @@ export function registerUpdaterTools(server: McpServer, registry?: ToolRegistry)
     },
     },
     toolHandler(async ({ environmentId, limit }, client) => {
-      const response = await client.get<{ data: UpdateRecord[] }>(
+      const { data: records } = await client.get<ResponseOf<"get-updater-history">>(
         `/environments/${environmentId}/updater/history`,
         { limit }
       );
+      if (!records || records.length === 0) return "No update history found.";
 
-      if (!response.data || response.data.length === 0) {
-        return "No update history found.";
-      }
-
-      const lines = [`Update History (${response.data.length} entries):\n`];
-      for (const record of response.data) {
-        lines.push(`[${record.status.toUpperCase()}] ${record.containerName}`);
-        lines.push(`    Old: ${record.oldImage}`);
-        lines.push(`    New: ${record.newImage}`);
-        lines.push(`    Date: ${record.updatedAt}`);
+      const versions = (m: Record<string, unknown> | null | undefined) => {
+        const parts = Object.entries(m ?? {})
+          .filter(([, v]) => v !== undefined && v !== null)
+          .map(([k, v]) => `${k}=${typeof v === "object" ? JSON.stringify(v) : String(v)}`);
+        return parts.length ? parts.join(", ") : "N/A";
+      };
+      const lines = [`Update History (${records.length} entries):\n`];
+      for (const r of records) {
+        lines.push(`[${r.status.toUpperCase()}] ${r.resourceType} ${r.resourceName}`);
+        lines.push(`    Applied: ${r.updateApplied ? "Yes" : "No"}`);
+        lines.push(`    Old: ${versions(r.oldImageVersions)}`);
+        lines.push(`    New: ${versions(r.newImageVersions)}`);
+        lines.push(`    Started: ${r.startTime}${r.endTime ? `, finished ${r.endTime}` : ""}`);
+        if (r.error) lines.push(`    Error: ${r.error}`);
         lines.push("");
       }
-
       return lines.join("\n");
     })
   );

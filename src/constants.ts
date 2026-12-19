@@ -125,7 +125,8 @@ export const LEGACY_PATH_REWRITES: ReadonlyArray<readonly [RegExp, string]> = [
   [/^\/environments\/([^/]+)\/gitops-syncs(\/[^/]+)?$/, "/agents/$1/gitops/syncs$2"],
   // Global routes that moved
   [/^\/settings\/public$/, "/agents/0/settings/public"],
-  [/^\/templates\/variables$/, "/agents/0/templates/variables"],
+  // v3 materialized variables need sudo; the manager lists them (secrets redacted) at /variables.
+  [/^\/templates\/variables$/, "/variables"],
   [/^\/events\/environment\/([^/]+)$/, "/events/agent/$1"],
   [/^\/customize\/(categories|search)$/, "/settings/$1"],
   [/^\/customize\/git-repositories(\/.*)?$/, "/gitops/repositories$1"],

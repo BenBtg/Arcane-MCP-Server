@@ -7,6 +7,8 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { toolHandler } from "../utils/tool-helpers.js";
 import { moduleRegistrar, type ToolRegistry } from "./registry.js";
+import type { ResponseOf } from "../types/v3.js";
+import { totalOf } from "../utils/format.js";
 import { formatSize, formatSizeCompact, formatSizeMB, validatePath } from "../utils/format.js";
 import type { Volume, FileEntry, Backup } from "../types/arcane-types.js";
 
@@ -209,13 +211,10 @@ export function registerVolumeTools(server: McpServer, registry?: ToolRegistry):
     },
     },
     toolHandler(async ({ environmentId }, client) => {
-      const response = await client.get<{
-        total: number;
-        inUse: number;
-        unused: number;
-      }>(`/environments/${environmentId}/volumes/counts`);
-
-      return `Volume Counts:\n  Total: ${response.total}\n  In Use: ${response.inUse || 0}\n  Unused: ${response.unused || 0}`;
+      const { data: c } = await client.get<ResponseOf<"get-volume-usage-counts">>(
+        `/environments/${environmentId}/volumes/counts`
+      );
+      return `Volume Counts:\n  Total: ${c.total}\n  In use: ${c.inuse}\n  Unused: ${c.unused}`;
     })
   );
 
@@ -338,23 +337,24 @@ export function registerVolumeTools(server: McpServer, registry?: ToolRegistry):
     },
     },
     toolHandler(async ({ environmentId, volumeName }, client) => {
-      const response = await client.get<{ data: Backup[] }>(
-        `/environments/${environmentId}/volumes/${volumeName}/backups`
+      const response = await client.get<ResponseOf<"list-volume-backups">>(
+        `/environments/${environmentId}/volumes/${volumeName}/backups`,
+        { includeTotal: true }
       );
+      const backups = response.data ?? [];
+      if (backups.length === 0) return `No backups found for volume ${volumeName}.`;
 
-      if (!response.data || response.data.length === 0) {
-        return `No backups found for volume ${volumeName}.`;
-      }
-
-      const lines = [`Backups for ${volumeName}:\n`];
-      for (const backup of response.data) {
-        lines.push(`${backup.filename}`);
-        lines.push(`    ID: ${backup.id}`);
-        lines.push(`    Size: ${formatSizeMB(backup.size)}`);
-        lines.push(`    Created: ${backup.createdAt}`);
+      const lines = [`Backups for ${volumeName} (${totalOf(response.pagination, backups.length)}):\n`];
+      for (const b of backups) {
+        lines.push(`[${b.status.toUpperCase()}] ${b.createdAt}`);
+        lines.push(`    ID: ${b.id}`);
+        lines.push(`    Size: ${formatSizeMB(b.size)}`);
+        lines.push(`    Type: ${b.type}, format ${b.format}, trigger ${b.trigger}`);
+        lines.push(`    Destination: ${b.destination}${b.s3DestinationName ? ` (${b.s3DestinationName})` : ""}`);
+        if (b.error) lines.push(`    Error: ${b.error}`);
         lines.push("");
       }
-
+      for (const w of response.warnings ?? []) lines.push(`Warning: ${w}`);
       return lines.join("\n");
     })
   );
@@ -452,24 +452,17 @@ export function registerVolumeTools(server: McpServer, registry?: ToolRegistry):
       path: z.string().optional().default("/").describe("Path within the backup"),
     },
     },
-    toolHandler(async ({ environmentId, volumeName, backupId, path }, client) => {
+    toolHandler(async ({ environmentId, backupId, path }, client) => {
       if (path) validatePath(path);
-
-      const response = await client.get<{ data: FileEntry[] }>(
-        `/environments/${environmentId}/volumes/${volumeName}/backups/${backupId}/files`,
+      const response = await client.get<ResponseOf<"browse-volume-backup-files">>(
+        `/environments/${environmentId}/volumes/backups/${backupId}/files/browse`,
         { path }
       );
+      const entries = response.data ?? [];
+      if (entries.length === 0) return `Path ${path} is empty or not found in backup.`;
 
-      if (!response.data || response.data.length === 0) {
-        return `Path ${path} is empty or not found in backup.`;
-      }
-
-      const lines = [`Files in backup at ${path}:\n`];
-      for (const entry of response.data) {
-        const type = entry.isDir ? "DIR " : "FILE";
-        lines.push(`${type}  ${entry.name}`);
-      }
-
+      const lines = [`Files in backup at ${path} (${totalOf(response.pagination, entries.length)}):\n`];
+      for (const e of entries) lines.push(`${e.isDirectory ? "DIR " : "FILE"}  ${e.name}`);
       return lines.join("\n");
     })
   );

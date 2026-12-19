@@ -6,8 +6,31 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { toolHandler } from "../utils/tool-helpers.js";
 import { moduleRegistrar, type ToolRegistry } from "./registry.js";
+import type { ResponseOf } from "../types/v3.js";
 import { MAX_DISPLAY_EVENTS } from "../constants.js";
-import type { Event } from "../types/arcane-types.js";
+import type { Schemas } from "../types/v3.js";
+import { totalOf } from "../utils/format.js";
+
+export function formatEvents(
+  events: Schemas["Event"][] | null | undefined,
+  pagination: Schemas["PaginationResponse"] | undefined,
+  empty: string
+): string {
+  if (!events || events.length === 0) return empty;
+  const lines = [`Found ${totalOf(pagination, events.length)} events:\n`];
+  for (const event of events.slice(0, MAX_DISPLAY_EVENTS)) {
+    const time = new Date(event.timestamp || event.createdAt).toLocaleString();
+    lines.push(`[${time}] ${event.severity.toUpperCase()} ${event.type}: ${event.title}`);
+    if (event.description) lines.push(`    ${event.description}`);
+    if (event.resourceName) lines.push(`    Resource: ${event.resourceType ?? "resource"}/${event.resourceName}`);
+    if (event.username) lines.push(`    User: ${event.username}`);
+    lines.push("");
+  }
+  if (events.length > MAX_DISPLAY_EVENTS) {
+    lines.push(`... and ${events.length - MAX_DISPLAY_EVENTS} more events`);
+  }
+  return lines.join("\n");
+}
 
 export function registerEventTools(server: McpServer, registry?: ToolRegistry): void {
   const register = moduleRegistrar(server, registry, "event");
@@ -25,41 +48,18 @@ export function registerEventTools(server: McpServer, registry?: ToolRegistry): 
         openWorldHint: false,
       },
       inputSchema: {
-      type: z.string().optional().describe("Filter by event type"),
-      resourceType: z.string().optional().describe("Filter by resource type (container, image, etc.)"),
+      type: z.string().optional().describe("Filter by event type (exact type or category prefix, comma-separated)"),
+      severity: z.string().optional().describe("Filter by severity (info, success, warning, error)"),
+      search: z.string().optional().describe("Search event titles and resources"),
       start: z.number().optional().default(0).describe("Pagination start"),
       limit: z.number().optional().default(50).describe("Items per page"),
     },
     },
-    toolHandler(async ({ type, resourceType, start, limit }, client) => {
-      const response = await client.get<{
-        data: Event[];
-        pagination: { total: number };
-      }>("/events", { type, resourceType, start, limit });
-
-      if (!response.data || response.data.length === 0) {
-        return "No events found.";
-      }
-
-      const lines = [`Found ${response.pagination.total} events:\n`];
-      for (const event of response.data.slice(0, MAX_DISPLAY_EVENTS)) {
-        const time = new Date(event.createdAt).toLocaleString();
-        lines.push(`[${time}] ${event.type}`);
-        lines.push(`    ${event.message}`);
-        if (event.resourceName) {
-          lines.push(`    Resource: ${event.resourceType}/${event.resourceName}`);
-        }
-        if (event.username) {
-          lines.push(`    User: ${event.username}`);
-        }
-        lines.push("");
-      }
-
-      if (response.data.length > MAX_DISPLAY_EVENTS) {
-        lines.push(`... and ${response.data.length - MAX_DISPLAY_EVENTS} more events`);
-      }
-
-      return lines.join("\n");
+    toolHandler(async ({ type, severity, search, start, limit }, client) => {
+      const response = await client.get<ResponseOf<"listEvents">>("/events", {
+        type, severity, search, start, limit, includeTotal: true,
+      });
+      return formatEvents(response.data, response.pagination, "No events found.");
     })
   );
 
@@ -83,27 +83,11 @@ export function registerEventTools(server: McpServer, registry?: ToolRegistry): 
     },
     },
     toolHandler(async ({ environmentId, type, start, limit }, client) => {
-      const response = await client.get<{
-        data: Event[];
-        pagination: { total: number };
-      }>(`/events/environment/${environmentId}`, { type, start, limit });
-
-      if (!response.data || response.data.length === 0) {
-        return "No events found for this environment.";
-      }
-
-      const lines = [`Found ${response.pagination.total} events:\n`];
-      for (const event of response.data.slice(0, MAX_DISPLAY_EVENTS)) {
-        const time = new Date(event.createdAt).toLocaleString();
-        lines.push(`[${time}] ${event.type}`);
-        lines.push(`    ${event.message}`);
-        if (event.resourceName) {
-          lines.push(`    Resource: ${event.resourceType}/${event.resourceName}`);
-        }
-        lines.push("");
-      }
-
-      return lines.join("\n");
+      const response = await client.get<ResponseOf<"getEventsByEnvironment">>(
+        `/events/environment/${environmentId}`,
+        { type, start, limit, includeTotal: true }
+      );
+      return formatEvents(response.data, response.pagination, "No events found for this environment.");
     })
   );
 

@@ -16,7 +16,6 @@
   ],
   "scripts": {
     "build": "tsc",
-    "build:types": "tsx scripts/generate-types.ts",
     "start": "node dist/index.js",
     "start:tcp": "node dist/tcp-server.js",
     "dev": "tsx src/index.ts",
@@ -24,8 +23,9 @@
     "test": "vitest",
     "test:coverage": "vitest --coverage",
     "lint": "eslint src/",
-    "update-api-spec": "curl -so _docs/arcane_api_docs.json https://arcane.randomsynergy.xyz/api/openapi.json && npx openapi-typescript _docs/arcane_api_docs.json -o src/types/generated/arcane-api.ts",
-    "prepublishOnly": "npm run build:types && npm run build"
+    "generate-types": "openapi-typescript _docs/arcane-openapi.json -o src/types/generated/arcane-api.ts",
+    "contract": "node dist/contract/cli.js _docs/arcane-openapi.json",
+    "prepublishOnly": "npm run build"
   },
   "keywords": [
     "mcp",

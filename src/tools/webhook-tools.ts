@@ -6,6 +6,8 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { toolHandler } from "../utils/tool-helpers.js";
 import { moduleRegistrar, type ToolRegistry } from "./registry.js";
+import type { ResponseOf } from "../types/v3.js";
+import { totalOf } from "../utils/format.js";
 import type { Webhook } from "../types/arcane-types.js";
 
 export function registerWebhookTools(server: McpServer, registry?: ToolRegistry): void {
@@ -28,26 +30,19 @@ export function registerWebhookTools(server: McpServer, registry?: ToolRegistry)
     },
     },
     toolHandler(async ({ environmentId }, client) => {
-      const response = await client.get<{ data: Webhook[] }>(
-        `/environments/${environmentId}/webhooks`
-      );
+      const response = await client.get<ResponseOf<"list-webhooks">>(`/environments/${environmentId}/webhooks`);
+      const hooks = response.data ?? [];
+      if (hooks.length === 0) return "No webhooks configured.";
 
-      if (!response.data || response.data.length === 0) {
-        return "No webhooks configured.";
-      }
-
-      const lines = [`Found ${response.data.length} webhooks:\n`];
-      for (const wh of response.data) {
-        const status = wh.enabled ? "[ENABLED]" : "[DISABLED]";
-        lines.push(`${status} ${wh.name}`);
+      const lines = [`Found ${totalOf(response.pagination, hooks.length)} webhooks:\n`];
+      for (const wh of hooks) {
+        lines.push(`${wh.enabled === false ? "[DISABLED]" : "[ENABLED]"} ${wh.name || wh.id}`);
         lines.push(`    ID: ${wh.id}`);
-        if (wh.events && wh.events.length > 0) {
-          lines.push(`    Events: ${wh.events.join(", ")}`);
-        }
+        lines.push(`    Action: ${wh.actionType ?? "N/A"} on ${wh.targetType ?? "target"} ${wh.targetName || wh.targetId || ""}`.trimEnd());
+        lines.push(`    Token prefix: ${wh.tokenPrefix}`);
         lines.push(`    Last Triggered: ${wh.lastTriggeredAt || "Never"}`);
         lines.push("");
       }
-
       return lines.join("\n");
     })
   );

@@ -6,6 +6,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { toolHandler } from "../utils/tool-helpers.js";
 import { moduleRegistrar, type ToolRegistry } from "./registry.js";
+import type { ResponseOf } from "../types/v3.js";
 
 export function registerAuthTools(server: McpServer, registry?: ToolRegistry): void {
   const register = moduleRegistrar(server, registry, "auth");
@@ -145,22 +146,8 @@ export function registerAuthTools(server: McpServer, registry?: ToolRegistry): v
       },
     },
     toolHandler(async (_params, client) => {
-      const response = await client.get<{
-        envForced: boolean;
-        envConfigured: boolean;
-        mergeAccounts: boolean;
-        providerName?: string;
-        providerLogoUrl?: string;
-      }>("/oidc/status");
-
-      const lines = [
-        "OIDC Status:",
-        `  Configured: ${response.envConfigured}`,
-        `  Enforced: ${response.envForced}`,
-        `  Merge Accounts: ${response.mergeAccounts}`,
-      ];
-      if (response.providerName) lines.push(`  Provider: ${response.providerName}`);
-
+      const s = await client.get<ResponseOf<"get-oidc-status">>("/oidc/status");
+      const lines = ["OIDC Status:", `  Provider: ${s.providerName || "not configured"}`, `  Merge Accounts: ${s.mergeAccounts}`];
       return lines.join("\n");
     })
   );

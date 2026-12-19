@@ -6,7 +6,8 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { toolHandler } from "../utils/tool-helpers.js";
 import { moduleRegistrar, type ToolRegistry } from "./registry.js";
-import type { SwarmService, SwarmClusterInfo } from "../types/arcane-types.js";
+import type { ResponseOf } from "../types/v3.js";
+import { totalOf } from "../utils/format.js";
 
 export function registerSwarmTools(server: McpServer, registry?: ToolRegistry): void {
   const register = moduleRegistrar(server, registry, "swarm");
@@ -33,29 +34,25 @@ export function registerSwarmTools(server: McpServer, registry?: ToolRegistry): 
     },
     },
     toolHandler(async ({ environmentId, search, sort, order, start, limit }, client) => {
-      const response = await client.get<{
-        data: SwarmService[];
-        pagination: { total: number; start: number; limit: number };
-      }>(`/environments/${environmentId}/swarm/services`, { search, sort, order, start, limit });
+      const response = await client.get<ResponseOf<"list-swarm-services">>(
+        `/environments/${environmentId}/swarm/services`,
+        { search, sort, order, start, limit }
+      );
+      const services = response.data ?? [];
+      if (services.length === 0) return "No swarm services found.";
 
-      if (!response.data || response.data.length === 0) {
-        return "No swarm services found.";
-      }
-
-      const lines = [`Found ${response.pagination.total} swarm services:\n`];
-      for (const svc of response.data) {
-        lines.push(`${svc.name}`);
+      const lines = [`Found ${totalOf(response.pagination, services.length)} swarm services:\n`];
+      for (const svc of services) {
+        lines.push(`${svc.name}${svc.stackName ? ` (stack ${svc.stackName})` : ""}`);
         lines.push(`    ID: ${svc.id}`);
         lines.push(`    Image: ${svc.image}`);
-        lines.push(`    Replicas: ${svc.replicas}/${svc.desiredReplicas}`);
-        if (svc.mode) lines.push(`    Mode: ${svc.mode}`);
-        if (svc.ports && svc.ports.length > 0) {
-          const portStr = svc.ports.map(p => `${p.publishedPort}:${p.targetPort}/${p.protocol}`).join(", ");
-          lines.push(`    Ports: ${portStr}`);
+        lines.push(`    Replicas: ${svc.runningReplicas}/${svc.replicas} running`);
+        lines.push(`    Mode: ${svc.mode}`);
+        if (svc.ports?.length) {
+          lines.push(`    Ports: ${svc.ports.map((p) => `${p.publishedPort ?? "-"}:${p.targetPort}/${p.protocol}`).join(", ")}`);
         }
         lines.push("");
       }
-
       return lines.join("\n");
     })
   );
@@ -78,34 +75,26 @@ export function registerSwarmTools(server: McpServer, registry?: ToolRegistry): 
     },
     },
     toolHandler(async ({ environmentId, serviceId }, client) => {
-      const response = await client.get<{ data: SwarmService & { tasks?: Array<{ id: string; status: string; node?: string }> } }>(
+      const { data: svc } = await client.get<ResponseOf<"get-swarm-service">>(
         `/environments/${environmentId}/swarm/services/${serviceId}`
       );
-
-      const svc = response.data;
+      const spec = svc.spec;
+      const replicas = spec.Mode?.Replicated?.Replicas;
       const lines = [
-        `Swarm Service: ${svc.name}`,
+        `Swarm Service: ${spec.Name ?? svc.id}`,
         `  ID: ${svc.id}`,
-        `  Image: ${svc.image}`,
-        `  Replicas: ${svc.replicas}/${svc.desiredReplicas}`,
-        `  Mode: ${svc.mode || "replicated"}`,
-        `  Updated: ${svc.updatedAt || "N/A"}`,
+        `  Image: ${spec.TaskTemplate?.ContainerSpec?.Image ?? "unknown"}`,
+        `  Mode: ${spec.Mode?.Global ? "global" : `replicated${replicas !== undefined ? ` (${replicas} replicas)` : ""}`}`,
+        `  Created: ${svc.createdAt}`,
+        `  Updated: ${svc.updatedAt}`,
       ];
-
-      if (svc.ports && svc.ports.length > 0) {
+      const ports = svc.endpoint?.Ports ?? [];
+      if (ports.length > 0) {
         lines.push("  Ports:");
-        for (const port of svc.ports) {
-          lines.push(`    - ${port.publishedPort}:${port.targetPort}/${port.protocol}`);
-        }
+        for (const p of ports) lines.push(`    - ${p.PublishedPort}:${p.TargetPort}/${p.Protocol}${p.PublishMode ? ` (${p.PublishMode})` : ""}`);
       }
-
-      if (svc.tasks && svc.tasks.length > 0) {
-        lines.push("  Tasks:");
-        for (const task of svc.tasks) {
-          lines.push(`    - ${task.id}: ${task.status}${task.node ? ` (node: ${task.node})` : ""}`);
-        }
-      }
-
+      if (svc.nodes?.length) lines.push(`  Nodes: ${svc.nodes.join(", ")}`);
+      if (svc.updateStatus?.State) lines.push(`  Update: ${svc.updateStatus.State}${svc.updateStatus.Message ? ` - ${svc.updateStatus.Message}` : ""}`);
       return lines.join("\n");
     })
   );
@@ -361,21 +350,17 @@ export function registerSwarmTools(server: McpServer, registry?: ToolRegistry): 
     },
     },
     toolHandler(async ({ environmentId }, client) => {
-      const response = await client.get<{ data: SwarmClusterInfo }>(
+      const { data: info } = await client.get<ResponseOf<"get-swarm-info">>(
         `/environments/${environmentId}/swarm/info`
       );
-
-      const info = response.data;
-      const lines = [
-        `Swarm Cluster Info:`,
+      return [
+        "Swarm Cluster Info:",
         `  Cluster ID: ${info.id}`,
-        `  Version: ${info.version}`,
+        `  Name: ${info.spec?.Name ?? "default"}`,
         `  Created: ${info.createdAt}`,
         `  Updated: ${info.updatedAt}`,
-        `  Nodes: ${info.nodeCount} (${info.managerCount} managers, ${info.workerCount} workers)`,
-      ];
-
-      return lines.join("\n");
+        `  Root CA rotation in progress: ${info.rootRotationInProgress ? "Yes" : "No"}`,
+      ].join("\n");
     })
   );
 
