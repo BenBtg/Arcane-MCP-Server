@@ -363,7 +363,7 @@ And a Claude Code slash command:
 | `arcane_project_down` | Stop and remove containers |
 | `arcane_project_restart` | Restart all services |
 | `arcane_project_redeploy` | Redeploy (down + up) |
-| `arcane_project_destroy` | Destroy project and volumes |
+| `arcane_project_destroy` | Destroy project, optionally its files and volumes |
 | `arcane_project_pull_images` | Pull latest images |
 | `arcane_project_get_counts` | Get status counts |
 | `arcane_project_build` | Build project images |
@@ -506,7 +506,7 @@ Every tool includes MCP annotations that tell your AI assistant whether it's saf
 |------|------|-------------|
 | `arcane_volume_delete` | CRITICAL | Permanently deletes a volume and its data |
 | `arcane_volume_prune` | CRITICAL | Removes all unused volumes |
-| `arcane_project_destroy` | CRITICAL | Destroys a project, optionally including volumes |
+| `arcane_project_destroy` | CRITICAL | Destroys a project, optionally including its files and volumes |
 | `arcane_system_prune` | CRITICAL | Removes all unused containers, images, networks, volumes |
 | `arcane_swarm_init_cluster` | CRITICAL | Converts a standalone node to a swarm manager |
 | `arcane_swarm_leave_cluster` | CRITICAL | Disconnects from the swarm cluster |

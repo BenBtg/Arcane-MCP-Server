@@ -25,7 +25,8 @@ export interface OpenApiSpec {
   components?: { parameters?: Record<string, OpenApiParameter> };
 }
 
-const CALL_RE = /client\.(get|post|put|patch|delete)(?:<[\s\S]*?>)?\(\s*[`"](\/[^`"]*)[`"]\s*(?:,\s*(\{[^}]*\}))?/g;
+const CALL_RE =
+  /client\.(get|post|put|patch|delete|postStream|postForm)(?:<[\s\S]*?>)?\(\s*[`"](\/[^`"]*)[`"]\s*(?:,\s*(?:(\{[^}]*\})|undefined)(?:\s*,\s*(\{[^}]*\}))?)?/g;
 
 /** Extract the client calls each tool makes, from tool module source text. */
 export function extractToolCalls(sources: Record<string, string>): ToolCall[] {
@@ -35,10 +36,16 @@ export function extractToolCalls(sources: Record<string, string>): ToolCall[] {
     for (let i = 1; i < parts.length; i += 2) {
       const tool = parts[i];
       for (const m of parts[i + 1].matchAll(CALL_RE)) {
-        const method = m[1].toUpperCase();
+        const fn = m[1];
+        const method = fn === "postStream" || fn === "postForm" ? "POST" : fn.toUpperCase();
         const path = m[2].replace(/\$\{[^}]+\}/g, "{}");
-        // Query keys only for methods whose second argument is query params.
-        const queryKeys = method === "GET" || method === "DELETE" ? objectKeys(m[3]) : [];
+        // Query params: second argument of get/delete/postStream, third of post/put/patch.
+        const queryKeys =
+          fn === "get" || fn === "delete" || fn === "postStream"
+            ? objectKeys(m[3])
+            : fn === "post" || fn === "put" || fn === "patch"
+              ? objectKeys(m[4])
+              : [];
         calls.push({ tool, method, path, queryKeys });
       }
     }

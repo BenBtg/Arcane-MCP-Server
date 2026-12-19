@@ -13,15 +13,69 @@ import {
   MAX_RESPONSE_SIZE,
   RETRYABLE_STATUS_CODES,
   LEGACY_PATH_REWRITES,
+  PROJECT_STREAM_TIMEOUT_MS,
 } from "../constants.js";
+
+/** Query parameters. Arrays are sent as repeated keys (`services=a&services=b`). */
+export type QueryParams = Record<string, string | number | boolean | string[] | undefined>;
+
+/** Result of a streamed (`application/x-json-stream`) Arcane operation. */
+export interface StreamResult {
+  /** Activity ID Arcane assigned to the operation, if it reported one. */
+  activityId?: string;
+  /** Every JSON frame the stream sent, in order. */
+  frames: Array<Record<string, unknown>>;
+}
+
+/**
+ * Parse an Arcane operation stream: newline-delimited JSON frames, ending with
+ * `{"done":true}` on success or `{"error":"..."}` on failure. Arcane sends
+ * HTTP 200 before the operation runs, so the status code alone means nothing.
+ */
+export function parseOperationStream(text: string, path?: string): StreamResult {
+  const frames: Array<Record<string, unknown>> = [];
+  for (const line of text.split("\n")) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    let frame: unknown;
+    try {
+      frame = JSON.parse(trimmed);
+    } catch {
+      continue; // progress output that isn't JSON
+    }
+    if (frame && typeof frame === "object" && !Array.isArray(frame)) frames.push(frame as Record<string, unknown>);
+  }
+  const activityId = frames.find((f) => typeof f.activityId === "string")?.activityId as string | undefined;
+  const failed = frames.find((f) => f.error !== undefined && f.error !== null && f.error !== "");
+  if (failed) {
+    const err = failed.error;
+    const message =
+      typeof err === "string" ? err : (err as { message?: string })?.message || JSON.stringify(err);
+    throw new ArcaneApiError(message, 500, "OPERATION_FAILED", { activityId }, path);
+  }
+  if (!frames.some((f) => f.done === true)) {
+    throw new ArcaneApiError(
+      "Arcane closed the operation stream before reporting completion; check the project's activity log",
+      502,
+      "STREAM_INCOMPLETE",
+      { activityId },
+      path
+    );
+  }
+  return { activityId, frames };
+}
 
 export interface RequestOptions {
   /** HTTP method */
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   /** Query parameters */
-  params?: Record<string, string | number | boolean | undefined>;
-  /** Request body */
+  params?: QueryParams;
+  /** Request body: JSON-encoded, or sent as multipart when it is a FormData */
   body?: unknown;
+  /** Retry transient failures (default true). Off for non-idempotent creates and streamed operations. */
+  retry?: boolean;
+  /** Parse the body as JSON (default) or as an operation stream (returns a StreamResult) */
+  responseType?: "json" | "stream";
   /** Additional headers */
   headers?: Record<string, string>;
   /** Request timeout in ms (overrides config) */
@@ -122,12 +176,14 @@ export class ArcaneClient {
   /**
    * Build the full URL with query parameters
    */
-  private buildUrl(path: string, params?: Record<string, string | number | boolean | undefined>): string {
+  private buildUrl(path: string, params?: QueryParams): string {
     const url = new URL(path, this.config.baseUrl);
 
     if (params) {
       for (const [key, value] of Object.entries(params)) {
-        if (value !== undefined) {
+        if (Array.isArray(value)) {
+          for (const v of value) url.searchParams.append(key, v);
+        } else if (value !== undefined) {
           url.searchParams.set(key, String(value));
         }
       }
@@ -147,15 +203,18 @@ export class ArcaneClient {
    * Make an HTTP request to the Arcane API with retry support
    */
   async request<T>(path: string, options: RequestOptions = {}): Promise<T> {
-    const { method = "GET", params, body, headers = {}, timeout } = options;
+    const { method = "GET", params, body, headers = {}, timeout, retry = true, responseType = "json" } = options;
+    const maxRetries = retry ? MAX_RETRIES : 0;
+    const isForm = typeof FormData !== "undefined" && body instanceof FormData;
 
     validateApiPath(path);
     const url = this.buildUrl(`/api${rewriteLegacyPath(path)}`, params);
     const authHeaders = await this.authManager.getAuthHeaders();
 
     const requestHeaders: Record<string, string> = {
-      "Content-Type": "application/json",
-      Accept: "application/json",
+      // fetch sets the multipart boundary itself for FormData bodies
+      ...(isForm ? {} : { "Content-Type": "application/json" }),
+      Accept: responseType === "stream" ? "application/x-json-stream, application/json" : "application/json",
       ...authHeaders,
       ...headers,
     };
@@ -163,12 +222,12 @@ export class ArcaneClient {
     const fetchOptions: RequestInit = {
       method,
       headers: requestHeaders,
-      body: body ? JSON.stringify(body) : undefined,
+      body: isForm ? (body as FormData) : body ? JSON.stringify(body) : undefined,
     };
 
     let lastError: unknown;
 
-    for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
       const controller = new AbortController();
       const timeoutId = setTimeout(
         () => controller.abort(),
@@ -176,7 +235,7 @@ export class ArcaneClient {
       );
 
       try {
-        logger.debug(`${method} ${url}${attempt > 0 ? ` (retry ${attempt}/${MAX_RETRIES})` : ""}`);
+        logger.debug(`${method} ${url}${attempt > 0 ? ` (retry ${attempt}/${maxRetries})` : ""}`);
 
         const response = await fetch(url, {
           ...fetchOptions,
@@ -187,7 +246,7 @@ export class ArcaneClient {
           const apiError = await parseApiError(response, path);
 
           // Check if we should retry
-          if (RETRYABLE_STATUS_CODES.includes(response.status) && attempt < MAX_RETRIES) {
+          if (RETRYABLE_STATUS_CODES.includes(response.status) && attempt < maxRetries) {
             lastError = apiError;
             const delay = RETRY_BASE_DELAY_MS * Math.pow(2, attempt);
             logger.debug(`Retryable error (${response.status}), waiting ${delay}ms before retry`);
@@ -198,8 +257,23 @@ export class ArcaneClient {
           throw apiError;
         }
 
-        // Handle empty responses (return undefined-safe empty object)
         const contentType = response.headers.get("content-type");
+
+        if (responseType === "stream") {
+          const streamText = await response.text();
+          if (streamText.length > MAX_RESPONSE_SIZE) {
+            throw new ArcaneApiError(
+              `Response too large: ${streamText.length} bytes exceeds limit of ${MAX_RESPONSE_SIZE} bytes`,
+              413,
+              "RESPONSE_TOO_LARGE",
+              undefined,
+              path
+            );
+          }
+          return parseOperationStream(streamText, path) as T;
+        }
+
+        // Handle empty responses (return undefined-safe empty object)
         if (!contentType || !contentType.includes("application/json")) {
           // No JSON body — callers should handle undefined
           return undefined as T;
@@ -249,7 +323,7 @@ export class ArcaneClient {
             const networkError = new NetworkError(`Request timeout after ${timeout || this.config.timeout}ms`);
 
             // Retry on timeout if attempts remaining
-            if (attempt < MAX_RETRIES) {
+            if (attempt < maxRetries) {
               const delay = RETRY_BASE_DELAY_MS * Math.pow(2, attempt);
               logger.debug(`Timeout, waiting ${delay}ms before retry`);
               await this.sleep(delay);
@@ -262,7 +336,7 @@ export class ArcaneClient {
             const networkError = new NetworkError(`Unable to connect to ${this.config.baseUrl}: ${error.message}`);
 
             // Retry on network error if attempts remaining
-            if (attempt < MAX_RETRIES) {
+            if (attempt < maxRetries) {
               const delay = RETRY_BASE_DELAY_MS * Math.pow(2, attempt);
               logger.debug(`Network error, waiting ${delay}ms before retry`);
               await this.sleep(delay);
@@ -286,36 +360,59 @@ export class ArcaneClient {
   /**
    * GET request
    */
-  async get<T>(path: string, params?: Record<string, string | number | boolean | undefined>): Promise<T> {
+  async get<T>(path: string, params?: QueryParams): Promise<T> {
     return this.request<T>(path, { method: "GET", params });
   }
 
   /**
    * POST request
    */
-  async post<T>(path: string, body?: unknown, params?: Record<string, string | number | boolean | undefined>): Promise<T> {
+  async post<T>(path: string, body?: unknown, params?: QueryParams): Promise<T> {
     return this.request<T>(path, { method: "POST", body, params });
+  }
+
+  /**
+   * POST a multipart/form-data body. Not retried: a create that timed out may
+   * still have succeeded.
+   */
+  async postForm<T>(path: string, form: FormData): Promise<T> {
+    return this.request<T>(path, { method: "POST", body: form, retry: false });
+  }
+
+  /**
+   * POST to an Arcane operation-stream endpoint and wait for it to finish.
+   * Throws if the stream reports an error or ends without `{"done":true}`.
+   */
+  async postStream(path: string, params?: QueryParams, body?: unknown): Promise<StreamResult> {
+    return this.request<StreamResult>(path, {
+      method: "POST",
+      params,
+      body: body ?? {},
+      retry: false,
+      responseType: "stream",
+      timeout: PROJECT_STREAM_TIMEOUT_MS,
+    });
   }
 
   /**
    * PUT request
    */
-  async put<T>(path: string, body?: unknown, params?: Record<string, string | number | boolean | undefined>): Promise<T> {
+  async put<T>(path: string, body?: unknown, params?: QueryParams): Promise<T> {
     return this.request<T>(path, { method: "PUT", body, params });
   }
 
   /**
    * PATCH request
    */
-  async patch<T>(path: string, body?: unknown, params?: Record<string, string | number | boolean | undefined>): Promise<T> {
+  async patch<T>(path: string, body?: unknown, params?: QueryParams): Promise<T> {
     return this.request<T>(path, { method: "PATCH", body, params });
   }
 
   /**
    * DELETE request
    */
-  async delete<T>(path: string, params?: Record<string, string | number | boolean | undefined>): Promise<T> {
-    return this.request<T>(path, { method: "DELETE", params });
+  async delete<T>(path: string, params?: QueryParams, body?: unknown): Promise<T> {
+    return this.request<T>(path, { method: "DELETE", params, body });
   }
 
   /**
