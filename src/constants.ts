@@ -100,3 +100,31 @@ export const PATH_PARAM_KEY_PATTERN = /(Id|^volumeName|^provider)$/;
 
 /** Characters that must never appear in a single URL path segment taken from tool input. */
 export const UNSAFE_PATH_SEGMENT_CHARS = /[/\\?#%]/;
+
+// ============= Arcane API compatibility =============
+
+/**
+ * The tools were written against Arcane API v1.x. Arcane v3 renamed and moved
+ * routes (e.g. /environments/{id}/... became /agents/{id}/...). ArcaneClient
+ * rewrites legacy paths to their v3 equivalents before sending, so the tool
+ * modules stay identical to upstream. Rules are tried in order; the first
+ * match wins. Checked against Arcane commit 576a007 (2026-12-18).
+ */
+export const LEGACY_PATH_REWRITES: ReadonlyArray<readonly [RegExp, string]> = [
+  // Specific routes that moved within an environment (checked first)
+  [/^\/environments\/([^/]+)\/system\/docker-info$/, "/agents/$1/system/docker/info"],
+  [/^\/environments\/([^/]+)\/image-updates\/(summary|check)$/, "/agents/$1/images/updates/$2"],
+  [/^\/environments\/([^/]+)\/job-schedules$/, "/agents/$1/jobs/schedules"],
+  [/^\/environments\/([^/]+)\/vulnerabilities\/scanner-status$/, "/agents/$1/vulnerabilities/scanner"],
+  [/^\/environments\/([^/]+)\/images\/([^/]+)\/vulnerabilities\/result$/, "/agents/$1/images/$2/vulnerabilities"],
+  [/^\/environments\/([^/]+)\/gitops-syncs(\/[^/]+)?$/, "/agents/$1/gitops/syncs$2"],
+  // Global routes that moved
+  [/^\/events\/environment\/([^/]+)$/, "/events/agent/$1"],
+  [/^\/customize\/(categories|search)$/, "/settings/$1"],
+  [/^\/customize\/git-repositories(\/.*)?$/, "/gitops/repositories$1"],
+  // Prefix renames
+  [/^\/environments(\/.*)?$/, "/agents$1"],
+  [/^\/container-registries(\/.*)?$/, "/registries$1"],
+  [/^\/api-keys(\/.*)?$/, "/apikeys$1"],
+  [/^\/git-repositories(\/.*)?$/, "/gitops/repositories$1"],
+];
