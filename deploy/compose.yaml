@@ -1,10 +1,10 @@
-# Arcane MCP Server as an Arcane stack.
+# Arcane MCP Server as an Arcane project (Projects > Create Project).
 #
-# Copy this file to your stacks repo (e.g. arcane-containers/arcane-mcp/compose.yaml)
-# and put secrets in the stack's .env in Arcane (see .env.example next to this file),
-# never in git.
+# Paste this into the project's compose editor (and keep a copy in git, e.g.
+# arcane-containers/arcane-mcp/compose.yaml). Put secrets in the project's .env
+# editor in Arcane (see .env.example next to this file), never in git.
 #
-# SECURITY: the MCP server's HTTP mode has NO client authentication. This stack is
+# SECURITY: the MCP server's HTTP mode has NO client authentication. This project is
 # only safe because it publishes NO host ports: the server is reachable solely from
 # containers on the private "mcp" network, i.e. cloudflared, and the tunnel hostname
 # is protected by a Cloudflare Access policy. Do not add a "ports:" section.
@@ -43,8 +43,8 @@ services:
     # In the Cloudflare dashboard, route the tunnel's public hostname
     # (e.g. mcp.example.com) to http://arcane-mcp:3000 and attach an Access policy.
     #
-    # Already run cloudflared in another stack? Delete this service, make "mcp"
-    # an external network shared with that stack, and route to http://arcane-mcp:3000.
+    # Already run cloudflared in another project? Delete this service, make "mcp"
+    # an external network shared with that project, and route to http://arcane-mcp:3000.
 
 networks:
   mcp:

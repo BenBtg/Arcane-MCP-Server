@@ -12,6 +12,7 @@ import {
   RETRY_BASE_DELAY_MS,
   MAX_RESPONSE_SIZE,
   RETRYABLE_STATUS_CODES,
+  LEGACY_PATH_REWRITES,
 } from "../constants.js";
 
 export interface RequestOptions {
@@ -45,6 +46,19 @@ export interface ApiResponse<T> {
 export interface MessageResponse {
   success: boolean;
   message: string;
+}
+
+/**
+ * Map a v1-era API path used by the tool modules to its Arcane v3 route.
+ * Paths with no matching rule are returned unchanged.
+ */
+export function rewriteLegacyPath(path: string): string {
+  for (const [pattern, replacement] of LEGACY_PATH_REWRITES) {
+    if (pattern.test(path)) {
+      return path.replace(pattern, replacement);
+    }
+  }
+  return path;
 }
 
 export class ArcaneClient {
@@ -93,7 +107,7 @@ export class ArcaneClient {
     const { method = "GET", params, body, headers = {}, timeout } = options;
 
     validateApiPath(path);
-    const url = this.buildUrl(`/api${path}`, params);
+    const url = this.buildUrl(`/api${rewriteLegacyPath(path)}`, params);
     const authHeaders = await this.authManager.getAuthHeaders();
 
     const requestHeaders: Record<string, string> = {

@@ -107,7 +107,27 @@ Non-Claude-Code clients can use the `arcane_configure_tools` MCP prompt for the 
 
 ## Getting Started
 
-This fork is installed from source. Follow **[install_arcane_skill-mcp.md](install_arcane_skill-mcp.md)** for the full guide (dedicated Arcane user, read-only preset, verification). The short version:
+Full guide: **[install_arcane_skill-mcp.md](install_arcane_skill-mcp.md)**. Both options use a dedicated low-permission Arcane user and the read-only tool preset.
+
+### Option A: Container in Arcane (recommended)
+
+Nothing to install or build on the host. A multi-arch image (amd64 + arm64) is published to `ghcr.io/benbtg/arcane-mcp-server` on every push to `main`.
+
+1. **Let Arcane pull the image.** Make the GHCR package public, or add `ghcr.io` with a `read:packages` token under **Registries** in Arcane.
+2. **Create a Cloudflare Tunnel** and copy its token.
+3. **Create a project in Arcane**: go to **Projects → Create Project** and paste in [`deploy/compose.yaml`](deploy/compose.yaml). In the project's `.env` editor, set `ARCANE_BASE_URL`, `ARCANE_API_KEY` (the dedicated user's key) and `CLOUDFLARE_TUNNEL_TOKEN`; see [`deploy/.env.example`](deploy/.env.example). Then click **Save & Deploy**.
+4. **Route a hostname** such as `mcp.example.com` to `http://arcane-mcp:3000`, and protect it with a **Cloudflare Access** application. Use a service token for Claude Code.
+5. **Connect Claude Code**:
+   ```bash
+   claude mcp add --scope user --transport http arcane https://mcp.example.com/mcp \
+     --header "CF-Access-Client-Id: <id>" --header "CF-Access-Client-Secret: <secret>"
+   ```
+
+> **HTTP mode has no client authentication.** The project publishes **no host ports**, so only `cloudflared` can reach the server, and Cloudflare Access guards the public hostname. Keep it that way: don't add `ports:` to the compose file.
+
+### Option B: Local stdio install
+
+Build from source on the machine where Claude Code runs:
 
 ```bash
 git clone https://github.com/BenBtg/Arcane-MCP-Server.git ~/src/Arcane-MCP-Server
@@ -158,14 +178,6 @@ ARCANE_BASE_URL=https://arcane.example.com:3552 ARCANE_API_KEY=your-key \
 Connect at `http://localhost:3000/mcp`. Set `ARCANE_HTTP_PORT` / `ARCANE_HTTP_HOST` to change the port or bind address.
 
 > **HTTP mode has no client authentication.** Anyone who can reach the port can use every enabled tool with the configured Arcane credentials. Only expose it behind something that authenticates callers (e.g. Cloudflare Access), and don't publish the port elsewhere.
-</details>
-
-<details>
-<summary><strong>Docker / Arcane stack</strong></summary>
-
-A multi-arch image (amd64 + arm64) is published to `ghcr.io/benbtg/arcane-mcp-server` by `.github/workflows/docker.yml` on every push to `main`. It runs HTTP mode as a non-root user with `ARCANE_TOOL_PRESET=read-only` and a `/health` healthcheck.
-
-[`deploy/compose.yaml`](deploy/compose.yaml) is a ready-made Arcane stack: the MCP server plus `cloudflared` on a private network, with **no published host ports**. Put the values from [`deploy/.env.example`](deploy/.env.example) in the stack's `.env` in Arcane, and point the tunnel hostname at `http://arcane-mcp:3000` behind a Cloudflare Access policy.
 </details>
 
 <details>
