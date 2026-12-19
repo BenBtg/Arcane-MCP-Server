@@ -2,7 +2,9 @@
 # Arcane MCP Server — HTTP (Streamable HTTP) mode container.
 # Build stage compiles TypeScript; runtime stage holds only prod deps + dist.
 
-FROM node:20-alpine AS build
+# Build on the runner's native platform: the output (JS + pure-JS prod deps) is
+# arch-independent, and npm/tsc under QEMU arm64 emulation is very slow and can hang.
+FROM --platform=$BUILDPLATFORM node:20-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json tsconfig.json ./
 RUN npm ci --ignore-scripts
